@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --color-navy-900: #102a43;
+    --color-paytm-blue: #00baf2;
+    --color-text-primary: #172b4d;
+    --color-text-secondary: #62748a;
+    --color-bg-canvas: #f5f7fa;
+    --color-bg-surface: #ffffff;
+    --color-border: #e5eaf0;
+    --color-success: #16845b;
+    --color-warning: #d99024;
+    --color-error: #d94b4b;
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: #f5f7fa;
+    color: #172b4d;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

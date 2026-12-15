@@ -1,0 +1,211 @@
+export type PaymentChannel =
+  | 'UPI'
+  | 'QR'
+  | 'DEBIT_CARD'
+  | 'CREDIT_CARD'
+  | 'WALLET'
+  | 'POS';
+
+export type DatePreset = 'today' | '7d' | '30d' | '90d' | 'custom';
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  isDemoUser: boolean;
+  notificationPrefs?: {
+    leakageAlerts: boolean;
+    weeklyDigest: boolean;
+    actionReminders: boolean;
+  };
+}
+
+export interface MerchantProfile {
+  _id: string;
+  businessName: string;
+  ownerName: string;
+  category: string;
+  city: string;
+  state: string;
+  currency: string;
+  tier: string;
+  isDemo: boolean;
+  mdrRates: Record<PaymentChannel, number>;
+  aiSettings: {
+    preferredProvider: 'deterministic' | 'gemini' | 'sarvam';
+    autoSuggestActions: boolean;
+    explainUncertainty: boolean;
+  };
+}
+
+export interface ChannelMetric {
+  channel: PaymentChannel;
+  displayName: string;
+  color: string;
+  totalTransactions: number;
+  successfulTransactions: number;
+  failedTransactions: number;
+  refundedTransactions: number;
+  successRate: number;
+  failureRate: number;
+  grossTransactionValue: number;
+  attemptedFailedValue: number;
+  refundAmount: number;
+  assumedMdrPercent: number;
+  estimatedMdrCost: number;
+  netProceeds: number;
+  channelDependencyPct: number;
+  averageTransactionValue: number;
+  avgLatencyMs: number;
+  topFailureReason: string | null;
+}
+
+export interface TransactionItem {
+  _id: string;
+  transactionId: string;
+  timestamp: string;
+  channel: PaymentChannel;
+  amount: number;
+  status: 'SUCCESS' | 'FAILED' | 'REFUNDED';
+  failureReason?: string;
+  customerRef: string;
+  deviceOrGateway: string;
+  latencyMs: number;
+  refundAmount: number;
+  mdrRateApplied: number;
+  estimatedMdrAmount: number;
+  netAmount: number;
+  isSimulated: boolean;
+}
+
+export interface DashboardData {
+  period: { preset: string; startDate: string; endDate: string; days: number };
+  kpis: {
+    totalTransactionValue: number;
+    totalTransactions: number;
+    successfulTransactions: number;
+    failedTransactions: number;
+    refundedTransactions: number;
+    paymentSuccessRate: number;
+    estimatedPaymentCosts: number;
+    refundTotal: number;
+    netProceeds: number;
+    averageTransactionValue: number;
+    attemptedFailedValue: number;
+    previousPeriod: {
+      totalTransactionValue: number;
+      paymentSuccessRate: number;
+      totalTransactions: number;
+      estimatedPaymentCosts: number;
+      gtvChangePct: number;
+      successRateDeltaPct: number;
+    };
+  };
+  trends: Array<{
+    date: string;
+    grossValue: number;
+    netProceeds: number;
+    totalCount: number;
+    successCount: number;
+    failedCount: number;
+    successRate: number;
+    mdrCost: number;
+  }>;
+  channelDistribution: ChannelMetric[];
+  healthIndicators: Array<{
+    id: string;
+    label: string;
+    status: 'HEALTHY' | 'WATCH' | 'CRITICAL';
+    value: string;
+    detail: string;
+  }>;
+  recentTransactions: TransactionItem[];
+  mdrDisclaimer: string;
+}
+
+export interface LeakageAlert {
+  id: string;
+  ruleType: string;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM';
+  channel: string;
+  title: string;
+  observedFacts: string[];
+  suspectedCauses: string[];
+  attemptedAtRiskValueInr: number;
+  estimatedRecoverableNote: string;
+  affectedTransactionCount: number;
+}
+
+export interface StructuredRecommendation {
+  _id?: string;
+  title: string;
+  problemIdentified: string;
+  supportingEvidence: string[];
+  rootCauseHypothesis: string;
+  recommendedAction: string;
+  targetChannel: string;
+  estimatedImpact: {
+    successRateLiftPct: number;
+    monthlyNetGainInr: number;
+    mdrSavingsInr: number;
+    summary: string;
+  };
+  confidenceLevel: 'HIGH' | 'MEDIUM' | 'LOW';
+  priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  approvalRequired: boolean;
+  uncertaintyNotes: string;
+  status?: string;
+  source?: string;
+}
+
+export interface GrowthActionItem {
+  _id: string;
+  recommendationId?: string;
+  title: string;
+  actionType: string;
+  description: string;
+  targetChannel: string;
+  expectedImpactSummary: string;
+  estimatedMonthlyGainInr: number;
+  estimatedSuccessLiftPct: number;
+  status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'SCHEDULED' | 'EXECUTED_SIMULATED';
+  scheduledFor?: string;
+  approvedAt?: string;
+  executedAt?: string;
+  executionNotes?: string;
+  isSimulated: boolean;
+  createdAt: string;
+}
+
+export interface ImpactRecordItem {
+  _id: string;
+  growthActionId: string;
+  actionTitle: string;
+  targetChannel: string;
+  baselinePeriod: string;
+  postPeriod: string;
+  baselineMetrics: {
+    successRate: number;
+    gtv: number;
+    mdrCost: number;
+    netProceeds: number;
+    txCount: number;
+  };
+  currentMetrics: {
+    successRate: number;
+    gtv: number;
+    mdrCost: number;
+    netProceeds: number;
+    txCount: number;
+  };
+  deltas: {
+    successRateDeltaPct: number;
+    gtvDeltaInr: number;
+    estimatedCostSavingsInr: number;
+    netProceedsDeltaInr: number;
+  };
+  attributionNotes: string;
+  isSimulated: boolean;
+  createdAt: string;
+}

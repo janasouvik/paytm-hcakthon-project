@@ -22,7 +22,7 @@ import { Badge, Card, CardHeader } from '../components/ui/primitives';
 export const MerchantSegmentationPage: React.FC = () => {
   const { merchant } = useAppStore();
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['merchant-segments', merchant?._id],
     queryFn: () => merchantsApi.segments(),
   });
@@ -31,7 +31,7 @@ export const MerchantSegmentationPage: React.FC = () => {
   if (isError) {
     return (
       <ErrorState
-        message="Unable to load merchant segmentation cohort"
+        message={error instanceof Error ? error.message : 'Unable to load merchant segmentation cohort'}
         onRetry={() => refetch()}
       />
     );

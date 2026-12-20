@@ -85,10 +85,9 @@ VyaparIQ unifies six capabilities in a single enterprise-grade workspace:
 ## 7. Functional Requirements
 
 ### FR-1: Authentication & Demo Access
-- Email/password registration and login with JWT authentication (`bcrypt` password hashing).
-- Forgot-password reset request flow (simulated token/confirmation in prototype).
-- One-click **Instant Demo Mode** logging into **Aarav Electronics** without signup friction.
-- Protected application routes, profile management, and one-click Demo Data Reset.
+- Managed authentication via **Clerk** (`<SignIn />`, `<SignUp />`, `<UserButton />`, and protected React routes).
+- Server-side Clerk JWT verification (`@clerk/express`) with idempotent `Merchant` provisioning (`GET /api/users/me`, `POST /api/users/sync`).
+- One-click **Sample Demo Dataset** loading (`Aarav Electronics`, 520+ synthetic transactions) for signed-in workspaces, plus Demo Data Reset.
 
 ### FR-2: Main Merchant Dashboard
 - KPIs computed dynamically from MongoDB transactions: Total Transaction Value (GTV), Total Transactions, Successful Transactions, Failed Transactions, Payment Success Rate (%), Estimated Payment Costs (MDR), Average Transaction Value (ATV), Net Proceeds.
@@ -140,7 +139,7 @@ VyaparIQ unifies six capabilities in a single enterprise-grade workspace:
 ## 8. Non-Functional Requirements
 
 - **Performance:** Dashboard & analytics aggregations return in < 400 ms on 5,000+ transactions via MongoDB compound indexes.
-- **Security:** Passwords hashed with `bcryptjs`; JWT bearer tokens with expiry; Helmet security headers; express-rate-limit; Zod request validation; zero API keys or raw PII leaked to frontend.
+- **Security:** Clerk-verified session JWTs (`@clerk/express`), zero password storage in MongoDB, Helmet security headers, `express-rate-limit`, input sanitization, CSV type/size limits, Zod request validation, and zero backend API keys leaked to frontend.
 - **Reliability:** Application operates 100% end-to-end without external LLM keys via deterministic analytics and reasoning fallback.
 - **Usability & Accessibility:** Desktop-first responsive layout (375px mobile to 1440px+ desktop), WCAG AA contrast, keyboard navigation, clear loading/empty/error states.
 - **Honesty & Compliance:** Zero fabricated Paytm commercial MDRs, zero false claims of live bank settlements or regulatory certifications.

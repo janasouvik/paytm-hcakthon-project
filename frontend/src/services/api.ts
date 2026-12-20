@@ -11,7 +11,21 @@ import {
   UserProfile,
 } from '../types';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+function resolveApiBaseUrl(): string {
+  const raw = (
+    import.meta.env.VITE_API_URL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    '/api/v1'
+  ).trim();
+  const normalized = raw.replace(/\/+$/, '');
+  if (normalized.endsWith('/api')) {
+    return `${normalized}/v1`;
+  }
+  return normalized || '/api/v1';
+}
+
+const API_BASE = resolveApiBaseUrl();
+const DEFAULT_TIMEOUT_MS = 15_000;
 
 let tokenGetter: (() => Promise<string | null>) | null = null;
 
@@ -34,28 +48,83 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(
+function mapHttpErrorMessage(status: number, code?: string, serverMessage?: string): string {
+  if (status === 401) {
+    return serverMessage || 'Authentication is required. Please sign in to continue.';
+  }
+  if (status === 403) {
+    return serverMessage || 'Permission denied for this workspace action.';
+  }
+  if (status === 404) {
+    return serverMessage || 'The requested resource was not found.';
+  }
+  if (status === 429) {
+    return serverMessage || 'Rate limit exceeded. Please wait a moment and retry.';
+  }
+  if (status === 503 || code === 'DATABASE_UNAVAILABLE') {
+    return (
+      serverMessage ||
+      'Database is currently unavailable. Check MongoDB Atlas connectivity and Network Access allowlist, then retry.'
+    );
+  }
+  if (status >= 500) {
+    return serverMessage || 'Unexpected server error occurred. Please retry in a moment.';
+  }
+  return serverMessage || 'Invalid request. Please check your input and try again.';
+}
+
+async function performFetch(
   path: string,
-  options: RequestInit = {}
-): Promise<T> {
+  options: RequestInit & { timeoutMs?: number } = {}
+): Promise<Response> {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...fetchOptions } = options;
   const token = await getAuthToken();
-  const headers = new Headers(options.headers || {});
+  const headers = new Headers(fetchOptions.headers || {});
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
-  if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+  if (!(fetchOptions.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(`${API_BASE}${path}`, {
+      ...fetchOptions,
+      headers,
+      credentials: 'include',
+      signal: fetchOptions.signal || controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError(
+        'Request timed out while waiting for the VyaparIQ backend. Please retry.',
+        408,
+        'REQUEST_TIMEOUT'
+      );
+    }
+    throw new ApiError(
+      'Unable to reach the VyaparIQ backend server. Verify the backend is running and retry.',
+      0,
+      'BACKEND_UNAVAILABLE'
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit & { timeoutMs?: number } = {}
+): Promise<T> {
+  const res = await performFetch(path, options);
 
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
-    if (!res.ok) throw new ApiError('Request failed', res.status);
+    if (!res.ok) {
+      throw new ApiError(mapHttpErrorMessage(res.status), res.status);
+    }
     return (await res.text()) as unknown as T;
   }
 
@@ -70,10 +139,11 @@ async function request<T>(
     if (res.status === 401) {
       useAppStore.getState().clearProfile();
     }
+    const code = json.error?.code || 'API_ERROR';
     throw new ApiError(
-      json.error?.message || 'An error occurred while communicating with the server',
+      mapHttpErrorMessage(res.status, code, json.error?.message),
       res.status,
-      json.error?.code
+      code
     );
   }
 
@@ -81,15 +151,20 @@ async function request<T>(
 }
 
 async function requestWithMeta<T>(path: string): Promise<{ data: T; meta: Record<string, number> }> {
-  const token = await getAuthToken();
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    credentials: 'include',
-  });
+  const res = await performFetch(path);
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new ApiError(mapHttpErrorMessage(res.status), res.status);
+  }
   const json = await res.json();
   if (!res.ok || !json.success) {
     if (res.status === 401) useAppStore.getState().clearProfile();
-    throw new ApiError(json.error?.message || 'Request failed', res.status);
+    const code = json.error?.code || 'API_ERROR';
+    throw new ApiError(
+      mapHttpErrorMessage(res.status, code, json.error?.message),
+      res.status,
+      code
+    );
   }
   return { data: json.data, meta: json.meta || {} };
 }
@@ -104,6 +179,11 @@ function dateQuery(filter: { preset: string; startDate?: string; endDate?: strin
 }
 
 export const authApi = {
+  sync: () =>
+    request<{ synced: boolean; user: UserProfile; merchant: MerchantProfile }>('/users/sync', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
   loadDemoData: () =>
     request<{
       message: string;
@@ -114,7 +194,7 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
-  me: () => request<{ user: UserProfile; merchant: MerchantProfile }>('/auth/me'),
+  me: () => request<{ user: UserProfile; merchant: MerchantProfile }>('/users/me'),
 };
 
 export const analyticsApi = {
@@ -184,6 +264,13 @@ export const transactionsApi = {
     }>('/transactions/import/commit', { method: 'POST', body: fd });
   },
   exportUrl: (preset = '90d') => `${API_BASE}/transactions/export?preset=${preset}`,
+  exportCsv: async (preset = '90d'): Promise<Blob> => {
+    const res = await performFetch(`/transactions/export?preset=${encodeURIComponent(preset)}`);
+    if (!res.ok) {
+      throw new ApiError(mapHttpErrorMessage(res.status), res.status);
+    }
+    return res.blob();
+  },
 };
 
 export const aiApi = {

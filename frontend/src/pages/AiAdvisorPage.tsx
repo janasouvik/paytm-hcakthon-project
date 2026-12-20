@@ -81,11 +81,15 @@ export const AiAdvisorPage: React.FC = () => {
   });
 
   if (convQuery.isLoading || recsQuery.isLoading) return <PageSkeleton />;
-  if (convQuery.isError) {
+  if (convQuery.isError || recsQuery.isError) {
+    const err = convQuery.error || recsQuery.error;
     return (
       <ErrorState
-        message="Unable to load AI Growth Advisor"
-        onRetry={() => convQuery.refetch()}
+        message={err instanceof Error ? err.message : 'Unable to load AI Growth Advisor'}
+        onRetry={() => {
+          void convQuery.refetch();
+          void recsQuery.refetch();
+        }}
       />
     );
   }

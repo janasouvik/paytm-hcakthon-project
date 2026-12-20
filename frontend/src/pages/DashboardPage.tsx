@@ -1,6 +1,6 @@
-import React from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import React, { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Area,
   Bar,
@@ -22,7 +22,7 @@ import {
   ShieldAlert,
   XCircle,
 } from 'lucide-react';
-import { analyticsApi } from '../services/api';
+import { analyticsApi, authApi } from '../services/api';
 import { useAppStore } from '../store/useAppStore';
 import {
   channelLabel,
@@ -42,12 +42,30 @@ import {
 import { Badge, Button, Card, CardHeader } from '../components/ui/primitives';
 
 export const DashboardPage: React.FC = () => {
-  const { dateFilter, merchant } = useAppStore();
+  const { dateFilter, merchant, setProfile } = useAppStore();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [seedingSample, setSeedingSample] = useState(false);
+  const [sampleError, setSampleError] = useState('');
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['dashboard', merchant?._id, dateFilter],
     queryFn: () => analyticsApi.dashboard(dateFilter),
   });
+
+  const handleLoadSample = async () => {
+    setSampleError('');
+    setSeedingSample(true);
+    try {
+      const res = await authApi.loadDemoData();
+      setProfile(res.user, res.merchant);
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setSampleError(err instanceof Error ? err.message : 'Failed to load sample dataset');
+    } finally {
+      setSeedingSample(false);
+    }
+  };
 
   if (isLoading) return <PageSkeleton />;
   if (isError) {
@@ -60,12 +78,20 @@ export const DashboardPage: React.FC = () => {
   }
   if (!data || data.kpis.totalTransactions === 0) {
     return (
-      <EmptyState
-        title="No transactions in selected date range"
-        description="Switch to Last 30D / 90D or upload a merchant CSV file to populate dashboard analytics."
-        actionLabel="Upload CSV Transactions"
-        onAction={() => (window.location.href = '/upload')}
-      />
+      <div className="space-y-4">
+        {sampleError && <ErrorState message={sampleError} onRetry={() => void handleLoadSample()} />}
+        <EmptyState
+          title="No transactions in selected date range"
+          description="Switch to Last 30D / 90D, upload a merchant CSV file, or load the synthetic Aarav Electronics demo dataset."
+          actionLabel={seedingSample ? 'Loading Sample Data...' : 'Load Sample Demo Data'}
+          onAction={() => void handleLoadSample()}
+        />
+        <div className="flex justify-center">
+          <Button variant="secondary" size="sm" onClick={() => navigate('/upload')}>
+            Or Upload CSV Transactions
+          </Button>
+        </div>
+      </div>
     );
   }
 

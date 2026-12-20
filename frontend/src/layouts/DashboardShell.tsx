@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Show, SignInButton, SignUpButton, UserButton, useUser } from '@clerk/react';
 import {
   Activity,
@@ -18,8 +19,9 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { authApi } from '../services/api';
 import { cn } from '../utils/format';
-import { DateRangeBar } from '../components/shared/StateFeedback';
+import { DateRangeBar, ErrorState } from '../components/shared/StateFeedback';
 import { Badge } from '../components/ui/primitives';
 
 const NAV_GROUPS = [
@@ -72,9 +74,22 @@ const ROUTE_TITLES: Record<string, string> = {
 
 export const DashboardShell: React.FC = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { merchant, user } = useAppStore();
+  const { merchant, user, authSyncError, setProfile, setAuthSyncError } = useAppStore();
   const { user: clerkUser } = useUser();
+  const queryClient = useQueryClient();
   const location = useLocation();
+
+  const handleRetrySync = async () => {
+    try {
+      const res = await authApi.sync();
+      setProfile(res.user, res.merchant);
+      queryClient.invalidateQueries();
+    } catch (err) {
+      setAuthSyncError(
+        err instanceof Error ? err.message : 'Unable to connect to VyaparIQ backend.'
+      );
+    }
+  };
 
   const pageTitle = ROUTE_TITLES[location.pathname] || 'VyaparIQ';
   const showDateFilter = ['/dashboard', '/payments', '/advisor', '/leakage', '/simulator', '/transactions'].includes(
@@ -219,6 +234,11 @@ export const DashboardShell: React.FC = () => {
         </header>
 
         <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 sm:p-6">
+          {authSyncError && (
+            <div className="mb-4">
+              <ErrorState message={authSyncError} onRetry={() => void handleRetrySync()} />
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

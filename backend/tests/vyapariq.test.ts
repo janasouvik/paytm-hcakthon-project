@@ -41,29 +41,46 @@ describe('VyaparIQ End-to-End Backend API', () => {
     await disconnectDatabase();
   });
 
-  it('returns health check', async () => {
-    const res = await request(app).get('/api/v1/health');
+  it('returns health check and readiness check', async () => {
+    const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.status).toBe('ok');
+    expect(res.body.data.database.ready).toBe(true);
+
+    const ready = await request(app).get('/api/health/ready');
+    expect(ready.status).toBe(200);
+    expect(ready.body.success).toBe(true);
+    expect(ready.body.data.ready).toBe(true);
   });
 
   it('rejects unauthenticated requests to protected routes', async () => {
     mockedAuthUserId = null;
-    const res = await request(app).get('/api/v1/auth/me');
+    const res = await request(app).get('/api/users/me');
     expect(res.status).toBe(401);
     expect(res.body.success).toBe(false);
     mockedAuthUserId = TEST_CLERK_USER_ID;
   });
 
-  it('links Clerk user to seeded demo merchant via /auth/me', async () => {
-    const res = await request(app)
-      .get('/api/v1/auth/me')
+  it('idempotently syncs and returns Clerk user via /api/users/sync and /api/users/me', async () => {
+    const sync1 = await request(app)
+      .post('/api/users/sync')
       .set('Authorization', `Bearer ${demoToken}`);
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(res.body.data.user.clerkUserId).toBe(TEST_CLERK_USER_ID);
-    expect(res.body.data.merchant.businessName).toBe('Aarav Electronics');
+    expect(sync1.status).toBe(200);
+    expect(sync1.body.data.synced).toBe(true);
+    expect(sync1.body.data.user.clerkUserId).toBe(TEST_CLERK_USER_ID);
+
+    const sync2 = await request(app)
+      .post('/api/users/sync')
+      .set('Authorization', `Bearer ${demoToken}`);
+    expect(sync2.status).toBe(200);
+    expect(sync2.body.data.user.id).toBe(sync1.body.data.user.id);
+
+    const me = await request(app)
+      .get('/api/users/me')
+      .set('Authorization', `Bearer ${demoToken}`);
+    expect(me.status).toBe(200);
+    expect(me.body.data.merchant.businessName).toBe('Aarav Electronics');
   });
 
   it('computes deterministic dashboard KPIs and 6-channel payment intelligence', async () => {

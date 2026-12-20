@@ -13,17 +13,20 @@ VyaparIQ follows a clean, decoupled **MERN + Modular AI** architecture organized
 flowchart TB
     subgraph Client["Frontend Workspace (frontend/)"]
         UI["React 18 + Tailwind + Recharts"]
-        Store["Zustand Global Store (Auth & Date Filters)"]
+        ClerkUI["Clerk React SDK (ClerkProvider / SignIn / SignUp / UserButton)"]
+        Store["Zustand Global Store (Profile & Date Filters)"]
         Query["TanStack Query Cache"]
-        API_Client["Typed Axios / Fetch API Client"]
+        API_Client["Centralized Fetch API Client (Clerk Bearer Token + Timeout + Error Mapping)"]
+        UI --> ClerkUI
         UI --> Store
         UI --> Query
         Query --> API_Client
     end
 
     subgraph Server["Backend Workspace (backend/)"]
-        Express["Express REST API (/api/v1)"]
-        AuthMW["JWT Auth + Rate Limit + Zod Validation"]
+        Express["Express REST API (/api, /api/v1)"]
+        Health["Health & Readiness (/api/health, /api/health/ready)"]
+        AuthMW["Clerk Auth (@clerk/express) + DB Readiness Guard + Rate Limit + Input Sanitizer + Zod"]
         Controllers["Domain Controllers"]
         subgraph Services["Deterministic & AI Services"]
             TxSvc["Transaction & CSV Service"]
@@ -32,8 +35,9 @@ flowchart TB
             SimSvc["What-If Simulation Engine"]
             RecSvc["Recommendation & Action Engine"]
             ImpactSvc["Impact Measurement Engine"]
-            AISvc["Modular LLM Adapter (Gemini / Sarvam / Fallback)"]
+            AISvc["Modular LLM Adapter (Sarvam 105B / Gemini / Deterministic Fallback)"]
         end
+        Express --> Health
         Express --> AuthMW --> Controllers
         Controllers --> TxSvc
         Controllers --> AnalyticsSvc
@@ -48,15 +52,16 @@ flowchart TB
 
     subgraph Data["Persistence & External AI"]
         Mongo[("MongoDB Atlas / Local MongoDB")]
-        ExtLLM["External LLM API (Optional: Gemini / Sarvam AI)"]
+        ExtLLM["External LLM API (Optional: Sarvam AI / Gemini)"]
     end
 
-    API_Client -->|HTTPS / JSON| Express
+    API_Client -->|HTTPS / JSON + Clerk JWT| Express
+    AuthMW -->|Verified Clerk User ID -> Find/Create Merchant| Mongo
     TxSvc --> Mongo
     AnalyticsSvc --> Mongo
     RecSvc --> Mongo
     ImpactSvc --> Mongo
-    AISvc -.->|Grounded Prompt + JSON Schema| ExtLLM
+    AISvc -.->|Server-Side Grounded Prompt + JSON Schema| ExtLLM
 ```
 
 ---
@@ -261,6 +266,7 @@ frontend/
 
 ## 7. Security & Deployment Architecture
 
-- **Authentication:** Short-lived JWT signed with `JWT_SECRET` sent via `Authorization: Bearer <token>`. Passwords hashed with `bcryptjs` (salt rounds = 10).
+- **Authentication:** Clerk (`@clerk/react` on frontend, `@clerk/express` on backend) verifies every session JWT on the server via `clerkMiddleware()` and `getAuth(req)`. The backend never trusts frontend-supplied user or merchant IDs and idempotently maps verified Clerk users to MongoDB `User` + `Merchant` profiles (`GET /api/users/me`, `POST /api/users/sync`). No passwords or Clerk secret keys are stored or exposed to the browser.
+- **Database Resilience & Health:** `backend/src/config/db.ts` manages Mongoose Atlas connectivity with bounded exponential-backoff retries, connection state listeners, and `503 DATABASE_UNAVAILABLE` gating on `/api/health/ready` and database-dependent routes when disconnected.
 - **Data Isolation:** Every authenticated endpoint scopes MongoDB queries strictly by `req.user.merchantId` (except `/merchants/segments` which returns anonymized/demo cohort benchmarks alongside the active merchant).
-- **Production Readiness:** Frontend builds to static assets (`vite build`); backend compiles TypeScript to `dist/` (`tsc`) and serves APIs behind HTTPS/reverse proxy with `helmet` and strict `CORS`.
+- **Production Readiness:** Frontend builds to static assets (`vite build`); backend compiles TypeScript to `dist/` (`tsc`) and serves APIs behind HTTPS/reverse proxy with `helmet`, `express-rate-limit`, input operator sanitization, CSV MIME/extension checks, and explicit `CLIENT_ORIGIN` `CORS`.

@@ -9,9 +9,27 @@ import {
 } from '../controllers/transactionController';
 import { requireAuth } from '../middleware/auth';
 
+import { AppError } from '../utils/AppError';
+
+const ALLOWED_CSV_MIME_TYPES = new Set([
+  'text/csv',
+  'application/csv',
+  'application/vnd.ms-excel',
+  'text/plain',
+]);
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const isCsvExt = file.originalname.toLowerCase().endsWith('.csv');
+    const isCsvMime = ALLOWED_CSV_MIME_TYPES.has(file.mimetype);
+    if (isCsvExt || isCsvMime) {
+      cb(null, true);
+      return;
+    }
+    cb(new AppError('Only CSV files (.csv) are supported for transaction imports', 400, 'INVALID_FILE_TYPE'));
+  },
 });
 
 const router = Router();

@@ -16,7 +16,7 @@
 | **Charts** | Recharts | Responsive SVG analytical visualizations |
 | **Backend Runtime** | Node.js (v20+/v26), Express.js, TypeScript | Modular REST API server |
 | **Database** | MongoDB, Mongoose | Document storage with compound analytical indexes |
-| **Auth & Security** | JSON Web Tokens (`jsonwebtoken`), `bcryptjs`, `helmet`, `cors`, `express-rate-limit` | Stateless auth, password hashing, API hardening |
+| **Auth & Security** | Clerk (`@clerk/react`, `@clerk/express`), `helmet`, `cors`, `express-rate-limit`, input sanitization | Verified Clerk JWT sessions, merchant profile sync, API hardening |
 | **File Processing** | `multer` (memory storage), `csv-parse` | Secure CSV upload parsing & validation |
 | **AI Integration** | Modular LLM Provider Adapter (`gemini`, `sarvam`, `deterministic`) via native `fetch` | Grounded structured JSON recommendations with deterministic fallback |
 | **Testing** | Vitest / Node test runner + Supertest | Unit and integration verification |
@@ -124,8 +124,9 @@ Executed deterministically by `leakageService.ts`:
 ## 8. AI Integration & Fallback Architecture
 
 - **Provider Adapter (`services/ai/llmProvider.ts`):**
-  - Supports `gemini` (`generativelanguage.googleapis.com` REST API), `sarvam` (`api.sarvam.ai`), and `deterministic`.
-  - Reads `LLM_PROVIDER`, `GEMINI_API_KEY`, `SARVAM_API_KEY` from environment variables.
+  - Supports `sarvam` (`POST https://api.sarvam.ai/v2/chat/completions`, default model `sarvam-105b`), `gemini` (`generativelanguage.googleapis.com`), and `deterministic`.
+  - Reads `LLM_PROVIDER`, `SARVAM_API_KEY`, `SARVAM_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL` strictly on the backend.
+  - Handles timeouts (`AbortController`), transient `429`/5xx retries, and schema validation with automatic deterministic fallback.
 - **Grounding Pipeline:**
   1. Receive user question + date filter.
   2. Run `analyticsService`, `channelService`, and `leakageService` to build a verified **Analytics Fact Packet** (all exact INR totals, counts, rates).
@@ -138,12 +139,12 @@ Executed deterministically by `leakageService.ts`:
 
 Base prefix: `/api/v1`
 
-### Auth & Profile (`/auth`)
-- `POST /auth/register` — Body: `{ name, email, password, businessName, category, city }` -> `201 { token, user, merchant }`
-- `POST /auth/login` — Body: `{ email, password }` -> `200 { token, user, merchant }`
-- `POST /auth/demo` — Body: `{}` -> `200 { token, user, merchant }` (logs into Aarav Electronics demo account)
-- `POST /auth/forgot-password` — Body: `{ email }` -> `200 { message, simulatedResetNote }`
-- `GET /auth/me` — Auth required -> `200 { user, merchant }`
+### Health, Auth & User Sync (`/health`, `/users`, `/auth`)
+- `GET /api/health` & `GET /api/v1/health` -> `200 { service, status, environment, database, timestamp }`
+- `GET /api/health/ready` & `GET /api/v1/health/ready` -> `200` when MongoDB is connected, `503` when disconnected
+- `GET /api/users/me` & `GET /api/v1/users/me` & `GET /api/v1/auth/me` — Clerk Auth required -> `200 { user, merchant }`
+- `POST /api/users/sync` & `POST /api/v1/users/sync` — Clerk Auth required (idempotent) -> `200 { synced, user, merchant }`
+- `POST /api/v1/auth/demo` — Clerk Auth required -> `200 { message, transactionsCount, user, merchant }` (populates isolated Aarav Electronics synthetic dataset into the user's workspace)
 
 ### Dashboard & Analytics (`/analytics`)
 - `GET /analytics/dashboard?preset=30d&startDate=&endDate=` -> `200 { kpis, trends, channelDistribution, healthIndicators, recentTransactions, period }`
@@ -190,19 +191,21 @@ Base prefix: `/api/v1`
 PORT=5001
 NODE_ENV=development
 MONGODB_URI=mongodb://127.0.0.1:27017/vyapariq
-JWT_SECRET=replace_with_strong_random_secret_min_32_chars
-JWT_EXPIRES_IN=7d
+CLERK_PUBLISHABLE_KEY=pk_test_replace_with_clerk_publishable_key
+CLERK_SECRET_KEY=sk_test_replace_with_clerk_secret_key
 CLIENT_ORIGIN=http://localhost:5173
 LLM_PROVIDER=deterministic
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-2.5-flash
 SARVAM_API_KEY=
-SARVAM_MODEL=sarvam-m
+SARVAM_MODEL=sarvam-105b
 ```
 
 ### `frontend/.env.example`
 ```env
-VITE_API_BASE_URL=http://localhost:5001/api/v1
+VITE_API_URL=http://localhost:5001/api/v1
+VITE_API_BASE_URL=/api/v1
+VITE_CLERK_PUBLISHABLE_KEY=pk_test_replace_with_clerk_publishable_key
 VITE_APP_NAME=VyaparIQ
 ```
 

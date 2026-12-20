@@ -147,11 +147,31 @@ async function callGemini(prompt: string): Promise<unknown> {
   }
 }
 
-async function callSarvam(prompt: string): Promise<unknown> {
+function resolveSarvamModel(): string {
+  const configured = (env.SARVAM_MODEL || 'sarvam-105b').trim();
+  if (configured === 'sarvam-m') {
+    console.warn('[ai] SARVAM_MODEL=sarvam-m is deprecated by Sarvam AI; using sarvam-105b instead.');
+    return 'sarvam-105b';
+  }
+  return configured;
+}
+
+function extractJsonObject(text: string): unknown {
+  const trimmed = text.trim();
+  const withoutFences = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const jsonMatch = withoutFences.match(/\{[\s\S]*\}/);
+  return JSON.parse(jsonMatch ? jsonMatch[0] : withoutFences);
+}
+
+async function callSarvam(prompt: string, attempt = 1): Promise<unknown> {
+  const model = resolveSarvamModel();
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8500);
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
-    const res = await fetch('https://api.sarvam.ai/v1/chat/completions', {
+    const res = await fetch('https://api.sarvam.ai/v2/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -159,24 +179,34 @@ async function callSarvam(prompt: string): Promise<unknown> {
       },
       signal: controller.signal,
       body: JSON.stringify({
-        model: env.SARVAM_MODEL,
+        model,
         temperature: 0.2,
+        max_tokens: 1400,
+        response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: 'You output strictly valid JSON only.' },
+          { role: 'system', content: 'You are VyaparIQ. Output strictly valid JSON only.' },
           { role: 'user', content: prompt },
         ],
       }),
     });
+
+    if ((res.status === 429 || res.status >= 500) && attempt < 2) {
+      const retryAfterSec = Number(res.headers.get('retry-after') || '1');
+      const delayMs = Math.min(Math.max(retryAfterSec, 1) * 1000, 3000);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      return callSarvam(prompt, attempt + 1);
+    }
+
     if (!res.ok) {
       throw new Error(`Sarvam HTTP ${res.status}`);
     }
+
     const body = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
     const text = body.choices?.[0]?.message?.content;
     if (!text) throw new Error('Empty Sarvam response');
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    return JSON.parse(jsonMatch ? jsonMatch[0] : text);
+    return extractJsonObject(text);
   } finally {
     clearTimeout(timeout);
   }
@@ -211,13 +241,14 @@ export async function runGroundedAiAdvisor(
       used = `gemini:${env.GEMINI_MODEL}`;
     } else if (provider === 'sarvam' && env.SARVAM_API_KEY) {
       rawJson = await callSarvam(prompt);
-      used = `sarvam:${env.SARVAM_MODEL}`;
+      used = `sarvam:${resolveSarvamModel()}`;
     } else {
       return fallback;
     }
 
     const validated = llmOutputSchema.safeParse(rawJson);
     if (!validated.success) {
+      console.warn('[ai] LLM output failed schema validation; using deterministic fallback.');
       return fallback;
     }
 
@@ -229,7 +260,11 @@ export async function runGroundedAiAdvisor(
       providerUsed: used,
       factPacket: facts,
     };
-  } catch {
+  } catch (err) {
+    console.warn(
+      '[ai] External LLM provider unavailable, falling back to deterministic advisor:',
+      err instanceof Error ? err.message : 'Unknown error'
+    );
     // Graceful deterministic fallback whenever offline, rate-limited, or unconfigured
     return fallback;
   }

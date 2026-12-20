@@ -84,7 +84,23 @@ async function resolveLocalUser(clerkUserId: string): Promise<IUser> {
     return user;
   }
 
-  return provisionMerchantForClerkUser(clerkUserId, displayName, normalizedEmail);
+  try {
+    return await provisionMerchantForClerkUser(clerkUserId, displayName, normalizedEmail);
+  } catch (err) {
+    const anyErr = err as { code?: number };
+    if (anyErr?.code === 11000) {
+      const existing =
+        (await User.findOne({ clerkUserId })) || (await User.findOne({ email: normalizedEmail }));
+      if (existing) {
+        if (!existing.clerkUserId) {
+          existing.clerkUserId = clerkUserId;
+          await existing.save();
+        }
+        return existing;
+      }
+    }
+    throw err;
+  }
 }
 
 export async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {

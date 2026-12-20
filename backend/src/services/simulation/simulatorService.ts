@@ -35,7 +35,7 @@ function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
-function computeScenario(
+export function computeScenario(
   totalVolume: number,
   atv: number,
   mix: ChannelMixInput[]

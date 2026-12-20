@@ -42,7 +42,7 @@ export const GrowthActionsPage: React.FC = () => {
   const [description, setDescription] = useState('');
   const [bannerMsg, setBannerMsg] = useState('');
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['actions', merchant?._id, statusFilter],
     queryFn: () => actionsApi.list(statusFilter === 'ALL' ? undefined : statusFilter),
   });
@@ -81,7 +81,12 @@ export const GrowthActionsPage: React.FC = () => {
 
   if (isLoading) return <PageSkeleton />;
   if (isError) {
-    return <ErrorState message="Unable to load growth actions" onRetry={() => refetch()} />;
+    return (
+      <ErrorState
+        message={error instanceof Error ? error.message : 'Unable to load growth actions'}
+        onRetry={() => refetch()}
+      />
+    );
   }
 
   const actions = data || [];

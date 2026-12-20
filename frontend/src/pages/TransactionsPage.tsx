@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Search } from 'lucide-react';
-import { getAuthToken, transactionsApi } from '../services/api';
+import { transactionsApi } from '../services/api';
 import { useAppStore } from '../store/useAppStore';
 import { TransactionItem } from '../types';
 import { channelLabel, formatDateTime, formatInr } from '../utils/format';
@@ -28,7 +28,9 @@ export const TransactionsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<TransactionItem | null>(null);
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const [exportError, setExportError] = useState('');
+
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['transactions', merchant?._id, dateFilter, page, channel, status, search],
     queryFn: () =>
       transactionsApi.list({
@@ -44,23 +46,28 @@ export const TransactionsPage: React.FC = () => {
   });
 
   const handleExport = async () => {
-    const token = await getAuthToken();
-    const res = await fetch(transactionsApi.exportUrl(dateFilter.preset), {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: 'include',
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'vyapariq-transactions.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    setExportError('');
+    try {
+      const blob = await transactionsApi.exportCsv(dateFilter.preset);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'vyapariq-transactions.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Failed to export CSV');
+    }
   };
 
   if (isLoading) return <PageSkeleton />;
   if (isError) {
-    return <ErrorState message="Failed to load transaction history" onRetry={() => refetch()} />;
+    return (
+      <ErrorState
+        message={error instanceof Error ? error.message : 'Failed to load transaction history'}
+        onRetry={() => refetch()}
+      />
+    );
   }
 
   const items = data?.data || [];
@@ -68,6 +75,7 @@ export const TransactionsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      {exportError && <ErrorState message={exportError} onRetry={() => void handleExport()} />}
       <Card>
         <CardHeader
           title="Transaction Ledger"

@@ -28,7 +28,7 @@ export const SettingsPage: React.FC = () => {
   const [weeklyDigest, setWeeklyDigest] = useState(true);
   const [saveMessage, setSaveMessage] = useState('');
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['settings', merchant?._id],
     queryFn: () => settingsApi.get(),
   });
@@ -73,7 +73,14 @@ export const SettingsPage: React.FC = () => {
   });
 
   if (isLoading) return <PageSkeleton />;
-  if (isError) return <ErrorState message="Unable to load settings" onRetry={() => refetch()} />;
+  if (isError) {
+    return (
+      <ErrorState
+        message={error instanceof Error ? error.message : 'Unable to load settings'}
+        onRetry={() => refetch()}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5">

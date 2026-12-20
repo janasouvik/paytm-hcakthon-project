@@ -1,6 +1,6 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Bar,
   BarChart,
@@ -26,15 +26,21 @@ import { Badge, Button, Card, CardHeader } from '../components/ui/primitives';
 
 export const ImpactTrackerPage: React.FC = () => {
   const { merchant } = useAppStore();
+  const navigate = useNavigate();
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['impact', merchant?._id],
     queryFn: () => impactApi.overview(),
   });
 
   if (isLoading) return <PageSkeleton />;
   if (isError) {
-    return <ErrorState message="Unable to load impact tracker" onRetry={() => refetch()} />;
+    return (
+      <ErrorState
+        message={error instanceof Error ? error.message : 'Unable to load impact tracker'}
+        onRetry={() => refetch()}
+      />
+    );
   }
   if (!data) return null;
 
@@ -81,7 +87,7 @@ export const ImpactTrackerPage: React.FC = () => {
           title="No executed actions tracked yet"
           description="Approve and run a simulated execution in the Growth Action Center to generate before-and-after impact records."
           actionLabel="Go to Growth Actions"
-          onAction={() => (window.location.href = '/actions')}
+          onAction={() => navigate('/actions')}
         />
       ) : (
         <>

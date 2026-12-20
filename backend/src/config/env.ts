@@ -14,13 +14,17 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional().default(''),
   GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
   SARVAM_API_KEY: z.string().optional().default(''),
-  SARVAM_MODEL: z.string().default('sarvam-m'),
+  SARVAM_MODEL: z.string().default('sarvam-105b'),
 });
 
 const parsed = envSchema.safeParse(process.env);
 if (!parsed.success) {
   console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);
   throw new Error('Failed to parse environment variables');
+}
+
+if (!process.env.MONGODB_URI && parsed.data.NODE_ENV !== 'test') {
+  console.warn('[env] MONGODB_URI not set in environment; falling back to local MongoDB URI.');
 }
 
 export const env = parsed.data;

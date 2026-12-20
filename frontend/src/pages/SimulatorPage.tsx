@@ -64,7 +64,11 @@ export const SimulatorPage: React.FC = () => {
   if (baselineQuery.isError) {
     return (
       <ErrorState
-        message="Unable to load simulator baseline"
+        message={
+          baselineQuery.error instanceof Error
+            ? baselineQuery.error.message
+            : 'Unable to load simulator baseline'
+        }
         onRetry={() => baselineQuery.refetch()}
       />
     );

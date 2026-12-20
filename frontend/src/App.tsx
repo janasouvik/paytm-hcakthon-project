@@ -31,7 +31,7 @@ const queryClient = new QueryClient({
 
 const ClerkAuthBridge: React.FC = () => {
   const { isLoaded, isSignedIn, userId, getToken } = useAuth();
-  const { user, setProfile, clearProfile } = useAppStore();
+  const { user, setProfile, setAuthSyncError, clearProfile } = useAppStore();
 
   useEffect(() => {
     setAuthTokenGetter(() => getToken());
@@ -49,20 +49,26 @@ const ClerkAuthBridge: React.FC = () => {
 
     let cancelled = false;
     authApi
-      .me()
+      .sync()
       .then((res) => {
         if (!cancelled) {
           setProfile(res.user, res.merchant);
         }
       })
-      .catch(() => {
-        // Keep Clerk session active; individual views show API error feedback.
+      .catch((err) => {
+        if (!cancelled) {
+          setAuthSyncError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to synchronize merchant profile with backend.'
+          );
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isLoaded, isSignedIn, userId, user?.clerkUserId, setProfile, clearProfile]);
+  }, [isLoaded, isSignedIn, userId, user?.clerkUserId, setProfile, setAuthSyncError, clearProfile]);
 
   return null;
 };

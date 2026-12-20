@@ -95,7 +95,7 @@ VyaparIQ is engineered to look and feel like an institutional-grade Indian finte
 ## 6. Page-by-Page Design Guidelines
 
 1. **Landing (`/`):** High-trust fintech header, crisp two-column hero with live-style interactive KPI preview card, 6-step closed-loop diagram strip, module breakdown, "Explore Demo (Aarav Electronics)" CTA.
-2. **Login & Register (`/login`, `/register`):** Split-screen or centered card (`420px`) on `#F5F7FA` with instant **"One-Click Demo Login"** banner at the top for hackathon judges.
+2. **Login & Register (`/login/*`, `/register/*`):** Centered VyaparIQ-branded auth layout on `#F5F7FA` rendering Clerk `<SignIn />` and `<SignUp />` components, paired with one-click synthetic demo data loading inside the workspace.
 3. **Dashboard (`/dashboard`):** 4 primary KPI cards + 4 secondary health indicators, main Revenue & Success Rate dual-axis chart, Channel Mix donut/bar chart, Recent Transactions table.
 4. **Payment Intelligence (`/payments`):** Channel summary strip, 6-channel comparison matrix table (Volume, Success %, Failure %, Gross, MDR %, MDR Cost, Refunds, Net Proceeds, Share %), interactive channel trend chart, configurable MDR notice bar.
 5. **AI Growth Advisor (`/advisor`):** Two-pane workspace: left conversation history & quick-prompt chips; right grounded Q&A thread rendering inline backend metrics + structured Recommendation Cards with direct **"Send to Action Center"** buttons.

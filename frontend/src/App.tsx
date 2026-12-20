@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuth } from '@clerk/react';
 import { authApi, setAuthTokenGetter } from './services/api';
@@ -136,10 +136,9 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <BrowserRouter>
-          <DocumentTitleSync />
-          <ClerkAuthBridge />
-          <Routes>
+        <DocumentTitleSync />
+        <ClerkAuthBridge />
+        <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login/*" element={<LoginPage />} />
           <Route path="/register/*" element={<RegisterPage />} />
@@ -171,7 +170,6 @@ export function App() {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-        </BrowserRouter>
       </ToastProvider>
     </QueryClientProvider>
   );

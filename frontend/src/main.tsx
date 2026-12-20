@@ -1,24 +1,37 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { BrowserRouter, useNavigate } from 'react-router-dom';
 import { ClerkProvider } from '@clerk/react';
 import App from './App';
 import './index.css';
 
 const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
+const ClerkProviderWithRouter: React.FC<{ publishableKey: string }> = ({ publishableKey }) => {
+  const navigate = useNavigate();
+
+  return (
+    <ClerkProvider
+      publishableKey={publishableKey}
+      routerPush={(to) => navigate(to)}
+      routerReplace={(to) => navigate(to, { replace: true })}
+      signInUrl="/login"
+      signUpUrl="/register"
+      signInFallbackRedirectUrl="/dashboard"
+      signUpFallbackRedirectUrl="/dashboard"
+      afterSignOutUrl="/"
+    >
+      <App />
+    </ClerkProvider>
+  );
+};
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {PUBLISHABLE_KEY ? (
-      <ClerkProvider
-        publishableKey={PUBLISHABLE_KEY}
-        signInUrl="/login"
-        signUpUrl="/register"
-        signInFallbackRedirectUrl="/dashboard"
-        signUpFallbackRedirectUrl="/dashboard"
-        afterSignOutUrl="/"
-      >
-        <App />
-      </ClerkProvider>
+      <BrowserRouter>
+        <ClerkProviderWithRouter publishableKey={PUBLISHABLE_KEY} />
+      </BrowserRouter>
     ) : (
       <div className="flex min-h-screen items-center justify-center bg-surface-canvas px-4">
         <div className="max-w-md rounded-xl border border-surface-border bg-white p-6 text-sm text-ink-primary shadow-sm">

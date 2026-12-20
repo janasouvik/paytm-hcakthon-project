@@ -21,6 +21,7 @@ import { TransactionsPage } from './pages/TransactionsPage';
 import { DataUploadPage } from './pages/DataUploadPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SmartCheckoutPage } from './pages/SmartCheckoutPage';
+import { RewardsPage } from './pages/RewardsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -101,6 +102,7 @@ const ROUTE_DOC_TITLES: Record<string, string> = {
   '/payments': 'Payment Intelligence | pocket',
   '/transactions': 'Transaction History | pocket',
   '/checkout': 'Smart Checkout | pocket',
+  '/rewards': 'Paytm Loyalty & Rewards | pocket',
   '/advisor': 'AI Growth Advisor | pocket',
   '/leakage': 'Revenue Leakage | pocket',
   '/simulator': 'What-If Simulator | pocket',
@@ -153,6 +155,7 @@ export function App() {
             <Route path="/impact" element={<ImpactTrackerPage />} />
             <Route path="/transactions" element={<TransactionsPage />} />
             <Route path="/checkout" element={<SmartCheckoutPage />} />
+            <Route path="/rewards" element={<RewardsPage />} />
             <Route path="/upload" element={<DataUploadPage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>

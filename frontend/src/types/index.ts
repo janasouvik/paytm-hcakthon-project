@@ -250,3 +250,70 @@ export interface CheckoutAnalysisResult {
   options: CheckoutChannelOption[];
   mdrDisclaimer: string;
 }
+
+export type LoyaltyTierId = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM';
+
+export interface LoyaltyTierDef {
+  id: LoyaltyTierId;
+  name: string;
+  minSalesInr: number;
+  tagline: string;
+  perks: string[];
+}
+
+export interface RewardMilestoneItem {
+  rewardId: string;
+  title: string;
+  description: string;
+  rewardType: 'GOLD_COINS' | 'PERK';
+  metricType: 'PAYTM_SALES' | 'QR_UPI_SALES';
+  thresholdInr: number;
+  rewardCode: string;
+  benefitValueInr: number;
+  goldCoinRatePct: number | null;
+  shagunBonusInr: number | null;
+  benefitLabel: string;
+  tierLabel: string;
+  currentValueInr: number;
+  remainingInr: number;
+  progressPct: number;
+  status: 'LOCKED' | 'UNLOCKED' | 'CLAIMED';
+  claimedAt: string | null;
+}
+
+export interface LoyaltyRewardsSummary {
+  merchantId: string;
+  businessName: string;
+  city: string;
+  currentTier: LoyaltyTierDef;
+  nextTier: LoyaltyTierDef | null;
+  tiers: LoyaltyTierDef[];
+  metrics: {
+    paytmSalesInr: number;
+    qrUpiSalesInr: number;
+    totalSuccessfulSalesInr: number;
+    paytmTxCount: number;
+    totalTxCount: number;
+    paytmMixSharePct: number;
+    loyaltyPoints: number;
+    bonusMultiplierActive: boolean;
+    tierProgressPct: number;
+    amountToNextTierInr: number;
+    claimedRewardsCount: number;
+    unlockedRewardsCount: number;
+    totalClaimedBenefitInr: number;
+  };
+  milestones: RewardMilestoneItem[];
+  leaderboard: Array<{
+    merchantId: string;
+    businessName: string;
+    city: string;
+    isCurrentMerchant: boolean;
+    tierName: string;
+    paytmSalesInr: number;
+    paytmMixSharePct: number;
+    loyaltyPoints: number;
+  }>;
+  motivationTip: string;
+  prototypeDisclaimer: string;
+}

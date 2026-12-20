@@ -25,6 +25,7 @@ import { PaytmMatrixBackground } from '../components/background/PaytmMatrixBackg
 const PRIMARY_NAV = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/checkout', label: 'Smart Checkout' },
+  { to: '/rewards', label: 'Rewards' },
   { to: '/payments', label: 'Payment Intelligence' },
   { to: '/transactions', label: 'Transactions' },
   { to: '/advisor', label: 'AI Growth Advisor' },

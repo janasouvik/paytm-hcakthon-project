@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
+  Award,
   Bot,
   CalendarClock,
   CheckCircle2,
@@ -80,6 +81,7 @@ export const SmartCheckoutPage: React.FC = () => {
         queryClient.invalidateQueries({ queryKey: ['transactions'], refetchType: 'all' }),
         queryClient.invalidateQueries({ queryKey: ['dashboard'], refetchType: 'all' }),
         queryClient.invalidateQueries({ queryKey: ['payments'], refetchType: 'all' }),
+        queryClient.invalidateQueries({ queryKey: ['rewards'], refetchType: 'all' }),
         queryClient.invalidateQueries({ queryKey: ['dashboard-leakage-count'], refetchType: 'all' }),
         queryClient.invalidateQueries({ queryKey: ['header-leakage-alerts'], refetchType: 'all' }),
       ]);
@@ -658,6 +660,10 @@ export const SmartCheckoutPage: React.FC = () => {
           <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
             <Button variant="secondary" onClick={handleReset}>
               Record Another Sale
+            </Button>
+            <Button variant="secondary" onClick={() => navigate('/rewards')}>
+              <Award className="h-4 w-4" aria-hidden="true" />
+              Check Loyalty Rewards
             </Button>
             <Button variant="primary" onClick={() => navigate('/transactions')}>
               <Receipt className="h-4 w-4" aria-hidden="true" />

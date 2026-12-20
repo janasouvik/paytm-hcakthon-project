@@ -5,7 +5,7 @@ import {
   patchActionStatus,
   postAction,
 } from '../controllers/actionController';
-import { getSegments } from '../controllers/analyticsController';
+import { getRewards, getSegments, postClaimReward } from '../controllers/analyticsController';
 import {
   getSettings,
   resetDemoData,
@@ -26,6 +26,8 @@ impactRouter.get('/', getImpact);
 export const merchantRouter = Router();
 merchantRouter.use(requireAuth);
 merchantRouter.get('/segments', getSegments);
+merchantRouter.get('/rewards', getRewards);
+merchantRouter.post('/rewards/:rewardId/claim', postClaimReward);
 
 export const settingsRouter = Router();
 settingsRouter.use(requireAuth);

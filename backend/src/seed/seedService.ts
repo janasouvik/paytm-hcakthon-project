@@ -7,6 +7,7 @@ import { ImpactRecord } from '../models/ImpactRecord';
 import { Merchant } from '../models/Merchant';
 import { PaymentChannelConfig } from '../models/PaymentChannelConfig';
 import { Recommendation } from '../models/Recommendation';
+import { RewardClaim } from '../models/RewardClaim';
 import { Transaction } from '../models/Transaction';
 import { User } from '../models/User';
 import {
@@ -297,6 +298,7 @@ export async function seedAllDemoData(forceReset = false) {
       GrowthAction.deleteMany({}),
       ImpactRecord.deleteMany({}),
       Campaign.deleteMany({}),
+      RewardClaim.deleteMany({}),
       AIConversation.deleteMany({}),
       PaymentChannelConfig.deleteMany({}),
       User.deleteMany({}),

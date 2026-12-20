@@ -99,13 +99,13 @@ async function performFetch(
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new ApiError(
-        'Request timed out while waiting for the VyaparIQ backend. Please retry.',
+        'Request timed out while waiting for the pocket backend. Please retry.',
         408,
         'REQUEST_TIMEOUT'
       );
     }
     throw new ApiError(
-      'Unable to reach the VyaparIQ backend server. Verify the backend is running and retry.',
+      'Unable to reach the pocket backend server. Verify the backend is running and retry.',
       0,
       'BACKEND_UNAVAILABLE'
     );

@@ -1,33 +1,41 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Search } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { transactionsApi } from '../services/api';
 import { useAppStore } from '../store/useAppStore';
 import { TransactionItem } from '../types';
 import { channelLabel, formatDateTime, formatInr } from '../utils/format';
 import {
+  DateRangeBar,
   EmptyState,
   ErrorState,
+  PageHeading,
   PageSkeleton,
 } from '../components/shared/StateFeedback';
+import { useToast } from '../components/shared/Toast';
+import { DataTable, DataTableColumn } from '../components/ui/DataTable';
 import {
-  Badge,
   Button,
   Card,
   CardHeader,
   Drawer,
   Input,
+  SearchInput,
   Select,
+  StatusIndicator,
 } from '../components/ui/primitives';
 
 export const TransactionsPage: React.FC = () => {
   const { dateFilter, merchant } = useAppStore();
+  const { notify } = useToast();
+
   const [page, setPage] = useState(1);
   const [channel, setChannel] = useState('');
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
+  const [minAmount, setMinAmount] = useState('');
+  const [maxAmount, setMaxAmount] = useState('');
   const [selected, setSelected] = useState<TransactionItem | null>(null);
-
   const [exportError, setExportError] = useState('');
 
   const { data, isLoading, isError, error, refetch } = useQuery({
@@ -52,64 +60,147 @@ export const TransactionsPage: React.FC = () => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'vyapariq-transactions.csv';
+      a.download = 'pocket-transactions.csv';
       a.click();
       URL.revokeObjectURL(url);
+      notify('Exported transaction ledger CSV.', 'success');
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Failed to export CSV');
     }
   };
 
+  const filteredItems = useMemo(() => {
+    const raw = data?.data || [];
+    const min = minAmount !== '' ? Number(minAmount) : null;
+    const max = maxAmount !== '' ? Number(maxAmount) : null;
+    return raw.filter((tx) => {
+      if (min !== null && !Number.isNaN(min) && tx.amount < min) return false;
+      if (max !== null && !Number.isNaN(max) && tx.amount > max) return false;
+      return true;
+    });
+  }, [data?.data, minAmount, maxAmount]);
+
+  const columns: DataTableColumn<TransactionItem>[] = [
+    {
+      key: 'transactionId',
+      header: 'Transaction Ref',
+      sortValue: (tx) => tx.transactionId,
+      render: (tx) => (
+        <span className="font-mono text-xs font-medium text-[#007FC4]">{tx.transactionId}</span>
+      ),
+    },
+    {
+      key: 'customerRef',
+      header: 'Customer',
+      sortValue: (tx) => tx.customerRef,
+      render: (tx) => <span className="font-mono text-xs text-[#718096]">{tx.customerRef}</span>,
+    },
+    {
+      key: 'channel',
+      header: 'Payment Channel',
+      sortValue: (tx) => channelLabel(tx.channel),
+      render: (tx) => (
+        <span className="text-xs font-medium text-[#172B4D]">{channelLabel(tx.channel)}</span>
+      ),
+    },
+    {
+      key: 'amount',
+      header: 'Amount',
+      align: 'right',
+      sortValue: (tx) => tx.amount,
+      render: (tx) => (
+        <span className="tabular-nums text-xs font-semibold text-[#002970]">
+          {formatInr(tx.amount)}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      sortValue: (tx) => tx.status,
+      render: (tx) =>
+        tx.status === 'SUCCESS' ? (
+          <StatusIndicator status="Success" tone="success" />
+        ) : tx.status === 'FAILED' ? (
+          <StatusIndicator status="Failed" tone="error" />
+        ) : (
+          <StatusIndicator status="Refunded" tone="warning" />
+        ),
+    },
+    {
+      key: 'timestamp',
+      header: 'Date & Time',
+      align: 'right',
+      sortValue: (tx) => new Date(tx.timestamp).getTime(),
+      render: (tx) => (
+        <span className="text-xs text-[#718096]">{formatDateTime(tx.timestamp)}</span>
+      ),
+    },
+  ];
+
   if (isLoading) return <PageSkeleton />;
   if (isError) {
     return (
-      <ErrorState
-        message={error instanceof Error ? error.message : 'Failed to load transaction history'}
-        onRetry={() => refetch()}
-      />
+      <div className="space-y-5">
+        <PageHeading
+          title="Transactions"
+          subtitle="Search, filter, and inspect payment ledger entries."
+        />
+        <ErrorState
+          message={error instanceof Error ? error.message : 'Failed to load transaction history'}
+          onRetry={() => refetch()}
+        />
+      </div>
     );
   }
 
-  const items = data?.data || [];
   const meta = data?.meta || { page: 1, totalPages: 1, total: 0 };
 
   return (
-    <div className="space-y-4">
-      {exportError && <ErrorState message={exportError} onRetry={() => void handleExport()} />}
-      <Card>
-        <CardHeader
-          title="Transaction Ledger"
-          subtitle={`${meta.total || 0} transactions found in selected date window`}
-          action={
-            <Button variant="secondary" size="sm" onClick={handleExport}>
-              <Download className="h-3.5 w-3.5" />
+    <div className="space-y-6">
+      <PageHeading
+        title="Transactions"
+        subtitle="Filterable merchant payment ledger with per-transaction MDR & failure telemetry."
+        breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Transactions' }]}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <DateRangeBar tone="dark" />
+            <Button variant="pillWhite" size="sm" onClick={() => void handleExport()}>
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
               Export CSV
             </Button>
-          }
+          </div>
+        }
+      />
+
+      {exportError && <ErrorState message={exportError} onRetry={() => void handleExport()} />}
+
+      <Card className="rounded-[24px]">
+        <CardHeader
+          title="Payment Ledger"
+          subtitle={`${meta.total || 0} transactions found in selected date window`}
         />
 
-        <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-4">
-          <div className="relative sm:col-span-2">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
-            <Input
-              className="pl-9"
-              placeholder="Search Transaction ID, Customer Ref, or Failure Reason..."
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-            />
-          </div>
+        <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+          <SearchInput
+            aria-label="Search transactions"
+            placeholder="Search ID, Customer Ref, Failure..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            className="lg:col-span-2"
+          />
           <Select
             value={channel}
-            aria-label="Filter by channel"
+            aria-label="Filter by payment channel"
             onChange={(e) => {
               setChannel(e.target.value);
               setPage(1);
             }}
           >
-            <option value="">All Channels</option>
+            <option value="">All Payment Channels</option>
             <option value="UPI">UPI</option>
             <option value="QR">Dynamic QR</option>
             <option value="CREDIT_CARD">Credit Card</option>
@@ -119,7 +210,7 @@ export const TransactionsPage: React.FC = () => {
           </Select>
           <Select
             value={status}
-            aria-label="Filter by status"
+            aria-label="Filter by transaction status"
             onChange={(e) => {
               setStatus(e.target.value);
               setPage(1);
@@ -130,77 +221,42 @@ export const TransactionsPage: React.FC = () => {
             <option value="FAILED">Failed</option>
             <option value="REFUNDED">Refunded</option>
           </Select>
+          <Input
+            type="number"
+            min={0}
+            aria-label="Minimum amount INR"
+            placeholder="Min ₹"
+            value={minAmount}
+            onChange={(e) => setMinAmount(e.target.value)}
+            className="text-xs tabular-nums"
+          />
+          <Input
+            type="number"
+            min={0}
+            aria-label="Maximum amount INR"
+            placeholder="Max ₹"
+            value={maxAmount}
+            onChange={(e) => setMaxAmount(e.target.value)}
+            className="text-xs tabular-nums"
+          />
         </div>
 
-        {items.length === 0 ? (
+        {filteredItems.length === 0 ? (
           <EmptyState
             title="No matching transactions"
-            description="Adjust your search term, channel filter, or date range preset."
+            description="Adjust your search term, payment channel, status, amount range, or date preset."
           />
         ) : (
           <>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="border-b border-surface-border bg-surface-subtle text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
-                    <th className="px-3 py-2.5">Transaction ID</th>
-                    <th className="px-3 py-2.5">Timestamp</th>
-                    <th className="px-3 py-2.5">Channel</th>
-                    <th className="px-3 py-2.5">Customer</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    <th className="px-3 py-2.5 text-right">Amount</th>
-                    <th className="px-3 py-2.5 text-right">Est. MDR</th>
-                    <th className="px-3 py-2.5 text-right">Net</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-surface-border">
-                  {items.map((tx) => (
-                    <tr
-                      key={tx._id}
-                      onClick={() => setSelected(tx)}
-                      className="cursor-pointer hover:bg-surface-subtle"
-                    >
-                      <td className="px-3 py-2.5 font-mono text-xs text-brand-blueDark">
-                        {tx.transactionId}
-                      </td>
-                      <td className="px-3 py-2.5 text-xs text-ink-secondary">
-                        {formatDateTime(tx.timestamp)}
-                      </td>
-                      <td className="px-3 py-2.5 text-xs font-medium">
-                        {channelLabel(tx.channel)}
-                      </td>
-                      <td className="px-3 py-2.5 font-mono text-xs text-ink-secondary">
-                        {tx.customerRef}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <Badge
-                          variant={
-                            tx.status === 'SUCCESS'
-                              ? 'success'
-                              : tx.status === 'FAILED'
-                                ? 'error'
-                                : 'warning'
-                          }
-                        >
-                          {tx.status}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums font-medium">
-                        {formatInr(tx.amount)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-xs text-ink-secondary">
-                        {formatInr(tx.estimatedMdrAmount, 2)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold">
-                        {formatInr(tx.netAmount, 2)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              caption="Merchant payment transaction ledger"
+              columns={columns}
+              rows={filteredItems}
+              getRowKey={(tx) => tx._id}
+              onRowClick={(tx) => setSelected(tx)}
+            />
 
-            <div className="mt-4 flex items-center justify-between border-t border-surface-border pt-3 text-xs text-ink-secondary">
+            <div className="mt-4 flex items-center justify-between border-t border-[#E5EDF3] pt-3 text-xs text-[#718096]">
               <span>
                 Page {meta.page} of {meta.totalPages} ({meta.total} total)
               </span>
@@ -230,33 +286,44 @@ export const TransactionsPage: React.FC = () => {
       <Drawer
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
-        title="Transaction Inspection"
+        title="Transaction Details"
       >
         {selected && (
           <div className="space-y-4 text-xs">
-            <div className="rounded-lg border border-surface-border bg-surface-subtle p-3.5">
-              <p className="text-ink-secondary">Transaction Reference</p>
-              <p className="mt-0.5 font-mono text-sm font-semibold text-ink-primary">
+            <div className="rounded-[18px] border border-[#E5EDF3] bg-[#F2FAFD] p-4">
+              <p className="text-[#718096]">Transaction Reference</p>
+              <p className="mt-0.5 font-mono text-sm font-semibold text-[#002970]">
                 {selected.transactionId}
               </p>
+              <p className="mt-2 tabular-nums text-2xl font-semibold text-[#002970]">
+                {formatInr(selected.amount, 2)}
+              </p>
+              <div className="mt-2">
+                {selected.status === 'SUCCESS' ? (
+                  <StatusIndicator status="Success" tone="success" />
+                ) : selected.status === 'FAILED' ? (
+                  <StatusIndicator status="Failed" tone="error" />
+                ) : (
+                  <StatusIndicator status="Refunded" tone="warning" />
+                )}
+              </div>
             </div>
-            <div className="divide-y divide-surface-border">
+
+            <div className="divide-y divide-[#E5EDF3] rounded-[18px] border border-[#E5EDF3] px-4">
               {[
-                ['Timestamp', formatDateTime(selected.timestamp)],
-                ['Channel', channelLabel(selected.channel)],
-                ['Status', selected.status],
-                ['Failure Reason', selected.failureReason || 'None'],
+                ['Date & Time', formatDateTime(selected.timestamp)],
+                ['Payment Channel', channelLabel(selected.channel)],
                 ['Customer Reference', selected.customerRef],
-                ['Device / Gateway', selected.deviceOrGateway],
+                ['Gateway / Terminal', selected.deviceOrGateway],
                 ['Latency', `${selected.latencyMs} ms`],
-                ['Gross Amount', formatInr(selected.amount, 2)],
+                ['Failure Reason', selected.failureReason || 'None'],
                 ['Assumed MDR Rate', `${selected.mdrRateApplied}%`],
                 ['Estimated MDR Cost', formatInr(selected.estimatedMdrAmount, 2)],
                 ['Net Proceeds', formatInr(selected.netAmount, 2)],
               ].map(([k, v]) => (
-                <div key={k} className="flex justify-between py-2.5">
-                  <span className="text-ink-secondary">{k}</span>
-                  <span className="tabular-nums font-medium text-ink-primary">{v}</span>
+                <div key={k} className="flex items-center justify-between gap-4 py-2.5">
+                  <span className="text-[#718096]">{k}</span>
+                  <span className="text-right font-medium text-[#172B4D] tabular-nums">{v}</span>
                 </div>
               ))}
             </div>

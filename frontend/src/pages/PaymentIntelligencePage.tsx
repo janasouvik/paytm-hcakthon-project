@@ -14,14 +14,25 @@ import {
 import { Settings, Sliders } from 'lucide-react';
 import { analyticsApi } from '../services/api';
 import { useAppStore } from '../store/useAppStore';
+import { ChannelMetric } from '../types';
 import { channelLabel, formatCompactInr, formatInr } from '../utils/format';
 import {
+  DateRangeBar,
   DemoDisclosureBanner,
   ErrorState,
-  KpiCard,
+  KpiMetric,
+  PageHeading,
   PageSkeleton,
 } from '../components/shared/StateFeedback';
-import { Badge, Button, Card, CardHeader, Select } from '../components/ui/primitives';
+import { DataTable, DataTableColumn } from '../components/ui/DataTable';
+import {
+  Button,
+  Card,
+  CardHeader,
+  ChartContainer,
+  Select,
+  StatusIndicator,
+} from '../components/ui/primitives';
 
 export const PaymentIntelligencePage: React.FC = () => {
   const { dateFilter, merchant } = useAppStore();
@@ -33,13 +44,133 @@ export const PaymentIntelligencePage: React.FC = () => {
     queryFn: () => analyticsApi.channels(dateFilter),
   });
 
+  const columns: DataTableColumn<ChannelMetric>[] = [
+    {
+      key: 'channel',
+      header: 'Channel',
+      sortValue: (c) => c.displayName,
+      render: (c) => (
+        <div>
+          <div className="font-semibold text-[#002970]">{c.displayName}</div>
+          {c.topFailureReason && (
+            <div className="text-[11px] text-[#718096]">Top issue: {c.topFailureReason}</div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'volume',
+      header: 'Volume',
+      align: 'right',
+      sortValue: (c) => c.totalTransactions,
+      render: (c) => (
+        <span className="tabular-nums text-xs text-[#172B4D]">
+          {c.successfulTransactions}/{c.totalTransactions}
+        </span>
+      ),
+    },
+    {
+      key: 'successRate',
+      header: 'Success %',
+      align: 'right',
+      sortValue: (c) => c.successRate,
+      render: (c) => (
+        <StatusIndicator
+          status={`${c.successRate}%`}
+          tone={c.successRate >= 93 ? 'success' : c.successRate >= 86 ? 'warning' : 'error'}
+        />
+      ),
+    },
+    {
+      key: 'failureRate',
+      header: 'Failure %',
+      align: 'right',
+      sortValue: (c) => c.failureRate,
+      render: (c) => (
+        <span className="tabular-nums text-xs font-medium text-[#DC4545]">{c.failureRate}%</span>
+      ),
+    },
+    {
+      key: 'atv',
+      header: 'Avg Ticket',
+      align: 'right',
+      sortValue: (c) => c.averageTransactionValue,
+      render: (c) => (
+        <span className="tabular-nums text-xs text-[#718096]">
+          {formatInr(c.averageTransactionValue)}
+        </span>
+      ),
+    },
+    {
+      key: 'gross',
+      header: 'Gross Value',
+      align: 'right',
+      sortValue: (c) => c.grossTransactionValue,
+      render: (c) => (
+        <span className="tabular-nums text-xs font-medium text-[#172B4D]">
+          {formatInr(c.grossTransactionValue)}
+        </span>
+      ),
+    },
+    {
+      key: 'mdrPct',
+      header: 'Est. MDR',
+      align: 'right',
+      sortValue: (c) => c.assumedMdrPercent,
+      render: (c) => (
+        <span className="tabular-nums text-xs text-[#718096]">
+          {c.assumedMdrPercent.toFixed(2)}%
+        </span>
+      ),
+    },
+    {
+      key: 'mdrCost',
+      header: 'Est. MDR Cost',
+      align: 'right',
+      sortValue: (c) => c.estimatedMdrCost,
+      render: (c) => (
+        <span className="tabular-nums text-xs text-[#718096]">
+          {formatInr(c.estimatedMdrCost)}
+        </span>
+      ),
+    },
+    {
+      key: 'net',
+      header: 'Net Proceeds',
+      align: 'right',
+      sortValue: (c) => c.netProceeds,
+      render: (c) => (
+        <span className="tabular-nums text-xs font-semibold text-[#002970]">
+          {formatInr(c.netProceeds)}
+        </span>
+      ),
+    },
+    {
+      key: 'share',
+      header: 'Share',
+      align: 'right',
+      sortValue: (c) => c.channelDependencyPct,
+      render: (c) => (
+        <span className="tabular-nums text-xs font-medium text-[#172B4D]">
+          {c.channelDependencyPct}%
+        </span>
+      ),
+    },
+  ];
+
   if (isLoading) return <PageSkeleton />;
   if (isError) {
     return (
-      <ErrorState
-        message={error instanceof Error ? error.message : 'Failed to load payment intelligence'}
-        onRetry={() => refetch()}
-      />
+      <div className="space-y-5">
+        <PageHeading
+          title="Payment Intelligence"
+          subtitle="Payment volume, channel distribution, acceptance rates, and estimated MDR."
+        />
+        <ErrorState
+          message={error instanceof Error ? error.message : 'Failed to load payment intelligence'}
+          onRetry={() => refetch()}
+        />
+      </div>
     );
   }
   if (!data) return null;
@@ -49,176 +180,134 @@ export const PaymentIntelligencePage: React.FC = () => {
   const compB = channels.find((c) => c.channel === channelB) || channels[1];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      <PageHeading
+        title="Payment Intelligence"
+        subtitle="Payment volume analysis, channel distribution, failure rates, and estimated MDR."
+        breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Payment Intelligence' }]}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <DateRangeBar tone="dark" />
+            <Link to="/settings">
+              <Button variant="pillWhite" size="sm">
+                <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+                Edit MDR
+              </Button>
+            </Link>
+            <Link to="/simulator">
+              <Button variant="pillWhite" size="sm">
+                <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
+                Simulate Mix
+              </Button>
+            </Link>
+          </div>
+        }
+      />
+
       <DemoDisclosureBanner text={data.mdrDisclaimer} tone="warning" />
 
-      {/* Financial Flow Summary */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard
-          label="Gross Settled Value"
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiMetric
+          label="Payment Volume Analysis"
           value={formatCompactInr(totals.grossTransactionValue)}
           subtext={`${totals.successfulTransactions} successful transactions`}
         />
-        <KpiCard
+        <KpiMetric
           label="Estimated MDR Costs"
           value={formatCompactInr(totals.estimatedMdrCost)}
-          subtext="Based on configurable prototype assumptions"
+          subtext="Configurable prototype assumptions"
         />
-        <KpiCard
+        <KpiMetric
           label="Total Refunds"
           value={formatCompactInr(totals.refundAmount)}
-          subtext="Excluded from net merchant proceeds"
+          subtext="Deducted from net proceeds"
         />
-        <KpiCard
+        <KpiMetric
           label="Net Merchant Proceeds"
           value={formatCompactInr(totals.netProceeds)}
-          subtext="Gross settled − Refunds − Estimated MDR"
           deltaTone="positive"
+          deltaText="After Est. MDR"
+          subtext="Gross settled − Refunds − Est. MDR"
         />
       </div>
 
-      {/* 6-Channel Comparison Matrix Table */}
-      <Card>
+      <Card className="rounded-[24px]">
         <CardHeader
-          title="6-Channel Performance & Net Proceeds Breakdown"
-          subtitle="Gross transaction value, configurable MDR drag, failure rates, and channel dependency"
-          action={
-            <div className="flex items-center gap-2">
-              <Link to="/settings">
-                <Button variant="secondary" size="sm">
-                  <Settings className="h-3.5 w-3.5" />
-                  Edit Assumed MDR
-                </Button>
-              </Link>
-              <Link to="/simulator">
-                <Button size="sm">
-                  <Sliders className="h-3.5 w-3.5" />
-                  Simulate Mix Shift
-                </Button>
-              </Link>
-            </div>
-          }
+          title="Payment Channel Distribution & Performance"
+          subtitle="Click any column header to sort by volume, success rate, failure rate, ATV, or net proceeds"
         />
-
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b border-surface-border bg-surface-subtle text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
-                <th className="px-3 py-2.5">Channel</th>
-                <th className="px-3 py-2.5 text-right">Volume</th>
-                <th className="px-3 py-2.5 text-right">Success %</th>
-                <th className="px-3 py-2.5 text-right">Fail %</th>
-                <th className="px-3 py-2.5 text-right">Gross Value</th>
-                <th className="px-3 py-2.5 text-right">Assumed MDR</th>
-                <th className="px-3 py-2.5 text-right">Est. MDR Cost</th>
-                <th className="px-3 py-2.5 text-right">Refunds</th>
-                <th className="px-3 py-2.5 text-right">Net Proceeds</th>
-                <th className="px-3 py-2.5 text-right">GTV Share</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-border">
-              {channels.map((ch) => (
-                <tr key={ch.channel} className="hover:bg-surface-subtle/60">
-                  <td className="px-3 py-3">
-                    <div className="font-medium text-ink-primary">{ch.displayName}</div>
-                    {ch.topFailureReason && (
-                      <div className="text-[11px] text-ink-secondary">
-                        Top error: {ch.topFailureReason}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums">
-                    {ch.successfulTransactions}/{ch.totalTransactions}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums">
-                    <Badge
-                      variant={
-                        ch.successRate >= 93 ? 'success' : ch.successRate >= 86 ? 'warning' : 'error'
-                      }
-                    >
-                      {ch.successRate}%
-                    </Badge>
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-status-error">
-                    {ch.failureRate}%
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums font-medium">
-                    {formatInr(ch.grossTransactionValue)}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-ink-secondary">
-                    {ch.assumedMdrPercent.toFixed(2)}%
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-ink-secondary">
-                    {formatInr(ch.estimatedMdrCost)}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-ink-secondary">
-                    {formatInr(ch.refundAmount)}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums font-semibold text-ink-primary">
-                    {formatInr(ch.netProceeds)}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums">
-                    {ch.channelDependencyPct}%
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          caption="Payment channel performance comparison"
+          columns={columns}
+          rows={channels}
+          getRowKey={(c) => c.channel}
+        />
       </Card>
 
-      {/* Channel Comparison & Chart */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <Card className="lg:col-span-7">
-          <CardHeader
-            title="Gross Value vs Net Proceeds by Channel"
-            subtitle="Visualizing processing cost gap across rails"
-          />
+        <ChartContainer
+          className="rounded-[24px] lg:col-span-7"
+          title="Channel Proceeds vs Processing Cost"
+          subtitle="Minimal comparison across all 6 payment channels"
+        >
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={channels}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E5EAF0" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5EDF3" vertical={false} />
                 <XAxis
                   dataKey="channel"
                   tickFormatter={(v) => channelLabel(v)}
-                  tick={{ fontSize: 11, fill: '#62748A' }}
+                  tick={{ fontSize: 11, fill: '#718096' }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
                   tickFormatter={(v) => formatCompactInr(v)}
-                  tick={{ fontSize: 11, fill: '#62748A' }}
+                  tick={{ fontSize: 11, fill: '#718096' }}
                   axisLine={false}
                   tickLine={false}
                   width={68}
                 />
                 <Tooltip
                   formatter={(v: number) => formatInr(v)}
-                  contentStyle={{ borderRadius: 8, border: '1px solid #E5EAF0', fontSize: 12 }}
+                  contentStyle={{ borderRadius: 14, border: '1px solid #E5EDF3', fontSize: 12 }}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="grossTransactionValue" name="Gross GTV" fill="#00BAF2" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="netProceeds" name="Net Proceeds" fill="#102A43" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="estimatedMdrCost" name="Est. MDR Cost" fill="#D94B4B" radius={[4, 4, 0, 0]} />
+                <Bar
+                  dataKey="grossTransactionValue"
+                  name="Gross Volume"
+                  fill="#D9ECF7"
+                  radius={[6, 6, 0, 0]}
+                />
+                <Bar dataKey="netProceeds" name="Net Proceeds" fill="#00BAF2" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="estimatedMdrCost" name="Est. MDR" fill="#002970" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </Card>
+        </ChartContainer>
 
-        <Card className="lg:col-span-5">
+        <Card className="rounded-[24px] lg:col-span-5">
           <CardHeader
-            title="Head-to-Head Channel Comparator"
-            subtitle="Compare any two payment rails side by side"
+            title="Channel Performance Comparison"
+            subtitle="Side-by-side comparison of acceptance, MDR, and ticket size"
           />
           <div className="mb-4 grid grid-cols-2 gap-2.5">
-            <Select value={channelA} onChange={(e) => setChannelA(e.target.value)} aria-label="Channel A">
+            <Select
+              value={channelA}
+              onChange={(e) => setChannelA(e.target.value)}
+              aria-label="Primary channel"
+            >
               {channels.map((c) => (
                 <option key={c.channel} value={c.channel}>
                   {c.displayName}
                 </option>
               ))}
             </Select>
-            <Select value={channelB} onChange={(e) => setChannelB(e.target.value)} aria-label="Channel B">
+            <Select
+              value={channelB}
+              onChange={(e) => setChannelB(e.target.value)}
+              aria-label="Comparison channel"
+            >
               {channels.map((c) => (
                 <option key={c.channel} value={c.channel}>
                   {c.displayName}
@@ -228,19 +317,32 @@ export const PaymentIntelligencePage: React.FC = () => {
           </div>
 
           {compA && compB && (
-            <div className="divide-y divide-surface-border text-xs">
+            <div className="divide-y divide-[#E5EDF3] text-xs">
               {[
                 ['Success Rate', `${compA.successRate}%`, `${compB.successRate}%`],
+                ['Failure Rate', `${compA.failureRate}%`, `${compB.failureRate}%`],
                 ['Assumed MDR %', `${compA.assumedMdrPercent}%`, `${compB.assumedMdrPercent}%`],
-                ['Average Ticket', formatInr(compA.averageTransactionValue), formatInr(compB.averageTransactionValue)],
-                ['Estimated MDR Cost', formatInr(compA.estimatedMdrCost), formatInr(compB.estimatedMdrCost)],
+                [
+                  'Average Ticket',
+                  formatInr(compA.averageTransactionValue),
+                  formatInr(compB.averageTransactionValue),
+                ],
+                [
+                  'Estimated MDR Cost',
+                  formatInr(compA.estimatedMdrCost),
+                  formatInr(compB.estimatedMdrCost),
+                ],
                 ['Net Proceeds', formatInr(compA.netProceeds), formatInr(compB.netProceeds)],
                 ['Avg Latency', `${compA.avgLatencyMs} ms`, `${compB.avgLatencyMs} ms`],
               ].map(([label, valA, valB]) => (
                 <div key={label} className="grid grid-cols-3 items-center py-2.5">
-                  <span className="text-ink-secondary">{label}</span>
-                  <span className="text-right tabular-nums font-semibold text-ink-primary">{valA}</span>
-                  <span className="text-right tabular-nums font-semibold text-navy-900">{valB}</span>
+                  <span className="text-[#718096]">{label}</span>
+                  <span className="text-right tabular-nums font-semibold text-[#172B4D]">
+                    {valA}
+                  </span>
+                  <span className="text-right tabular-nums font-semibold text-[#007FC4]">
+                    {valB}
+                  </span>
                 </div>
               ))}
             </div>

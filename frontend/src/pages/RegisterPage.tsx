@@ -1,24 +1,39 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { SignUp } from '@clerk/react';
-import { BarChart3 } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
+import { BrandMark } from '../components/shared/BrandMark';
+import { PaytmMatrixBackground } from '../components/background/PaytmMatrixBackground';
 
 export const RegisterPage: React.FC = () => {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-surface-canvas px-4 py-10">
-      <Link to="/" className="mb-6 flex items-center gap-2.5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-navy-900 text-white">
-          <BarChart3 className="h-5 w-5 text-brand-blue" />
-        </div>
-        <span className="text-lg font-bold tracking-tight text-navy-900">VyaparIQ</span>
-      </Link>
+    <div className="pocket-gradient-canvas flex min-h-screen flex-col items-center justify-center px-4 py-10">
+      <PaytmMatrixBackground />
+      <div className="relative z-10 flex flex-col items-center">
+        <Link to="/" className="mb-6">
+          <BrandMark size="lg" tone="light" subtitle="Merchant Intelligence" />
+        </Link>
 
-      <SignUp
-        routing="path"
-        path="/register"
-        signInUrl="/login"
-        fallbackRedirectUrl="/dashboard"
-      />
+        <SignUp
+          routing="path"
+          path="/register"
+          signInUrl="/login"
+          fallbackRedirectUrl="/dashboard"
+          appearance={{
+            variables: {
+              colorPrimary: '#002970',
+              colorBackground: '#FFFFFF',
+              borderRadius: '1.25rem',
+              fontFamily: 'Manrope, Inter, sans-serif',
+            },
+          }}
+        />
+
+        <p className="mt-5 inline-flex items-center gap-1.5 text-[11px] text-white/85">
+          <ShieldCheck className="h-3.5 w-3.5 text-white" aria-hidden="true" />
+          Provision your merchant intelligence workspace in seconds
+        </p>
+      </div>
     </div>
   );
 };

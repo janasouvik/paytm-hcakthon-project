@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Download, FileSpreadsheet, Upload } from 'lucide-react';
 import { transactionsApi } from '../services/api';
+import { cn } from '../utils/format';
+import { ErrorState, PageHeading } from '../components/shared/StateFeedback';
+import { useToast } from '../components/shared/Toast';
 import { Badge, Button, Card, CardHeader, Select } from '../components/ui/primitives';
 
 const REQUIRED_FIELDS = [
@@ -16,7 +19,10 @@ const REQUIRED_FIELDS = [
 
 export const DataUploadPage: React.FC = () => {
   const queryClient = useQueryClient();
+  const { notify } = useToast();
+
   const [file, setFile] = useState<File | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [headers, setHeaders] = useState<string[]>([]);
   const [sampleRows, setSampleRows] = useState<Array<Record<string, string>>>([]);
   const [totalRows, setTotalRows] = useState(0);
@@ -52,14 +58,14 @@ export const DataUploadPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['channels'] });
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      notify(`Imported ${res.insertedCount} transaction rows.`, 'success');
     },
     onError: (err) => {
       setErrorMsg(err instanceof Error ? err.message : 'Import failed');
     },
   });
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
+  const selectFile = (f: File | undefined) => {
     if (!f) return;
     setFile(f);
     previewMutation.mutate(f);
@@ -76,52 +82,113 @@ export const DataUploadPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'vyapariq-sample-transactions.csv';
+    a.download = 'pocket-sample-transactions.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
 
+  const activeStep = result ? 4 : headers.length > 0 ? 2 : 1;
+  const steps = [
+    { num: 1, label: 'Select & Upload CSV' },
+    { num: 2, label: 'Map Fields' },
+    { num: 3, label: 'Validate & Preview' },
+    { num: 4, label: 'Import Results' },
+  ];
+
   return (
-    <div className="space-y-5">
-      <Card>
+    <div className="space-y-6">
+      <PageHeading
+        title="Data Upload"
+        subtitle="Import merchant CSV transaction logs with field mapping, schema checks, and duplicate detection."
+        breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Data Upload' }]}
+        action={
+          <Button variant="pillWhite" size="sm" onClick={downloadSampleCsv}>
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Download Sample CSV
+          </Button>
+        }
+      />
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {steps.map((s) => {
+          const done = activeStep > s.num || (s.num === 4 && Boolean(result));
+          const current = activeStep === s.num && !result;
+          return (
+            <div
+              key={s.num}
+              className={cn(
+                'flex items-center gap-2.5 rounded-[16px] border px-4 py-3 text-xs font-medium shadow-card',
+                done
+                  ? 'border-[#BFE3D5] bg-[#E8F5EF] text-[#16845B]'
+                  : current
+                    ? 'border-white bg-white text-[#002970]'
+                    : 'border-white/25 bg-white/15 text-white'
+              )}
+            >
+              <span className="font-mono text-[11px] font-bold">0{s.num}</span>
+              <span>{s.label}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      <Card className="rounded-[24px]">
         <CardHeader
-          title="Import Merchant Transactions (CSV)"
-          subtitle="Field mapping, schema validation, duplicate transactionId detection, and error reporting"
-          action={
-            <Button variant="secondary" size="sm" onClick={downloadSampleCsv}>
-              <Download className="h-3.5 w-3.5" />
-              Download Sample CSV
-            </Button>
-          }
+          title="Step 1: Select Transaction CSV File"
+          subtitle="Supports .csv files up to 5 MB across UPI, QR, Debit Card, Credit Card, Wallet, and POS"
         />
 
-        <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-surface-border bg-surface-subtle p-8 text-center transition-colors hover:border-brand-blue">
-          <Upload className="mb-2 h-7 w-7 text-brand-blueDark" />
-          <p className="text-sm font-semibold text-ink-primary">
-            {file ? file.name : 'Choose a CSV transaction file to upload'}
+        <label
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            selectFile(e.dataTransfer.files?.[0]);
+          }}
+          className={cn(
+            'flex cursor-pointer flex-col items-center justify-center rounded-[18px] border-2 border-dashed p-8 text-center transition-colors',
+            dragging
+              ? 'border-[#00BAF2] bg-[#E6F8FE]'
+              : 'border-[#E5EDF3] bg-[#F2FAFD] hover:border-[#00BAF2]'
+          )}
+        >
+          <Upload className="mb-2.5 h-6 w-6 text-[#007FC4]" aria-hidden="true" />
+          <p className="text-sm font-semibold text-[#002970]">
+            {file ? file.name : 'Drop your CSV file here, or click to browse'}
           </p>
-          <p className="mt-1 text-xs text-ink-secondary">
-            Supports UPI, QR, DEBIT_CARD, CREDIT_CARD, WALLET, and POS records up to 5,000 rows
+          <p className="mt-1 text-xs text-[#718096]">
+            {previewMutation.isPending
+              ? 'Parsing CSV headers and sample rows...'
+              : 'Required columns: transaction ID, timestamp, channel, amount, status'}
           </p>
           <input
             type="file"
             accept=".csv,text/csv"
-            onChange={handleFileChange}
+            onChange={(e) => selectFile(e.target.files?.[0])}
             className="hidden"
           />
         </label>
 
         {errorMsg && (
-          <div className="mt-4 rounded-lg border border-[#f3c4c4] bg-status-errorSoft p-3 text-xs text-status-error">
-            {errorMsg}
+          <div className="mt-4">
+            <ErrorState
+              message={errorMsg}
+              onRetry={() => {
+                if (file) previewMutation.mutate(file);
+              }}
+            />
           </div>
         )}
       </Card>
 
       {headers.length > 0 && (
-        <Card>
+        <Card className="rounded-[24px]">
           <CardHeader
-            title="Step 2: Map CSV Columns"
+            title="Step 2 & 3: Map Columns & Preview Sample Rows"
             subtitle={`Detected ${headers.length} columns across ${totalRows} rows`}
             action={<Badge variant="info">{totalRows} rows ready</Badge>}
           />
@@ -129,10 +196,14 @@ export const DataUploadPage: React.FC = () => {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {REQUIRED_FIELDS.map((field) => (
               <div key={field.key}>
-                <label className="mb-1 block text-xs font-medium text-ink-primary">
+                <label
+                  htmlFor={`map-${field.key}`}
+                  className="mb-1 block text-xs font-medium text-[#172B4D]"
+                >
                   {field.label}
                 </label>
                 <Select
+                  id={`map-${field.key}`}
                   className="w-full"
                   value={mapping[field.key] || ''}
                   onChange={(e) => setMapping({ ...mapping, [field.key]: e.target.value })}
@@ -149,22 +220,22 @@ export const DataUploadPage: React.FC = () => {
           </div>
 
           {sampleRows.length > 0 && (
-            <div className="mt-5 overflow-x-auto rounded-lg border border-surface-border">
+            <div className="mt-5 overflow-x-auto rounded-[16px] border border-[#E5EDF3]">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="bg-surface-subtle text-[11px] font-semibold uppercase text-ink-secondary">
+                  <tr className="bg-[#F2FAFD] text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
                     {headers.map((h) => (
-                      <th key={h} className="px-3 py-2">
+                      <th key={h} scope="col" className="px-3 py-2.5">
                         {h}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-surface-border">
+                <tbody className="divide-y divide-[#E5EDF3]">
                   {sampleRows.slice(0, 4).map((row, idx) => (
                     <tr key={idx}>
                       {headers.map((h) => (
-                        <td key={h} className="px-3 py-2 text-ink-primary">
+                        <td key={h} className="px-3 py-2 text-[#172B4D]">
                           {row[h]}
                         </td>
                       ))}
@@ -175,12 +246,12 @@ export const DataUploadPage: React.FC = () => {
             </div>
           )}
 
-          <div className="mt-4 flex justify-end">
+          <div className="mt-5 flex justify-end border-t border-[#E5EDF3] pt-4">
             <Button
               onClick={() => commitMutation.mutate()}
               disabled={commitMutation.isPending || !file}
             >
-              <FileSpreadsheet className="h-4 w-4" />
+              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
               {commitMutation.isPending ? 'Validating & Importing...' : 'Validate & Import Rows'}
             </Button>
           </div>
@@ -188,40 +259,40 @@ export const DataUploadPage: React.FC = () => {
       )}
 
       {result && (
-        <Card>
+        <Card className="rounded-[24px]">
           <CardHeader
-            title="Import Summary"
+            title="Step 4: Import Results"
             action={
-              <Badge variant="success">
-                <CheckCircle2 className="h-3 w-3" /> Completed
+              <Badge variant="success" dot>
+                <CheckCircle2 className="h-3 w-3" aria-hidden="true" /> Completed
               </Badge>
             }
           />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border border-surface-border bg-status-successSoft p-3.5">
-              <p className="text-xs text-ink-secondary">Inserted Records</p>
-              <p className="mt-1 tabular-nums text-xl font-bold text-status-success">
+            <div className="rounded-[18px] border border-[#BFE3D5] bg-[#E8F5EF] p-4">
+              <p className="text-xs text-[#718096]">Inserted Records</p>
+              <p className="mt-1 tabular-nums text-2xl font-semibold text-[#16845B]">
                 {result.insertedCount}
               </p>
             </div>
-            <div className="rounded-lg border border-surface-border bg-status-warningSoft p-3.5">
-              <p className="text-xs text-ink-secondary">Duplicates Skipped</p>
-              <p className="mt-1 tabular-nums text-xl font-bold text-[#9c6411]">
+            <div className="rounded-[18px] border border-[#B8E6FA] bg-[#E6F8FE] p-4">
+              <p className="text-xs text-[#718096]">Duplicates Skipped</p>
+              <p className="mt-1 tabular-nums text-2xl font-semibold text-[#172B75]">
                 {result.duplicateCount}
               </p>
             </div>
-            <div className="rounded-lg border border-surface-border bg-status-errorSoft p-3.5">
-              <p className="text-xs text-ink-secondary">Invalid Rows</p>
-              <p className="mt-1 tabular-nums text-xl font-bold text-status-error">
+            <div className="rounded-[18px] border border-[#F5C4C4] bg-[#FDECEC] p-4">
+              <p className="text-xs text-[#718096]">Invalid Rows</p>
+              <p className="mt-1 tabular-nums text-2xl font-semibold text-[#DC4545]">
                 {result.invalidCount}
               </p>
             </div>
           </div>
 
           {result.errors.length > 0 && (
-            <div className="mt-4 rounded-lg border border-[#f3c4c4] bg-white p-3">
-              <p className="mb-2 text-xs font-semibold text-status-error">Validation Errors</p>
-              <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-ink-secondary">
+            <div className="mt-4 rounded-[16px] border border-[#F5C4C4] bg-white p-3.5">
+              <p className="mb-2 text-xs font-semibold text-[#DC4545]">Validation Errors</p>
+              <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-[#718096]">
                 {result.errors.map((e, i) => (
                   <li key={i}>
                     Row {e.row}: {e.message}

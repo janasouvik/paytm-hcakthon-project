@@ -15,11 +15,20 @@ import { simulatorApi } from '../services/api';
 import { useAppStore } from '../store/useAppStore';
 import { channelLabel, formatCompactInr, formatInr } from '../utils/format';
 import {
+  DateRangeBar,
   DemoDisclosureBanner,
   ErrorState,
+  PageHeading,
   PageSkeleton,
 } from '../components/shared/StateFeedback';
-import { Badge, Button, Card, CardHeader, Input } from '../components/ui/primitives';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  ChartContainer,
+  Input,
+} from '../components/ui/primitives';
 
 interface MixRow {
   channel: string;
@@ -63,14 +72,20 @@ export const SimulatorPage: React.FC = () => {
   if (baselineQuery.isLoading) return <PageSkeleton />;
   if (baselineQuery.isError) {
     return (
-      <ErrorState
-        message={
-          baselineQuery.error instanceof Error
-            ? baselineQuery.error.message
-            : 'Unable to load simulator baseline'
-        }
-        onRetry={() => baselineQuery.refetch()}
-      />
+      <div className="space-y-5">
+        <PageHeading
+          title="What-If Simulator"
+          subtitle="Model channel mix shifts, acceptance targets, and estimated MDR deltas."
+        />
+        <ErrorState
+          message={
+            baselineQuery.error instanceof Error
+              ? baselineQuery.error.message
+              : 'Unable to load simulator baseline'
+          }
+          onRetry={() => baselineQuery.refetch()}
+        />
+      </div>
     );
   }
 
@@ -137,7 +152,7 @@ export const SimulatorPage: React.FC = () => {
           Proposed: sim.proposedScenario.potentialNetProceeds,
         },
         {
-          metric: 'MDR Cost',
+          metric: 'Est. MDR Cost',
           Current: sim.currentScenario.estimatedProcessingCosts,
           Proposed: sim.proposedScenario.estimatedProcessingCosts,
         },
@@ -145,38 +160,45 @@ export const SimulatorPage: React.FC = () => {
     : [];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      <PageHeading
+        title="What-If Simulator"
+        subtitle="Test payment-channel mix shifts and acceptance improvements before committing changes."
+        breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'What-If Simulator' }]}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <DateRangeBar tone="dark" />
+            <Button variant="pillWhite" size="sm" onClick={applyPresetMixShift}>
+              <Sparkles className="h-3.5 w-3.5 text-[#00BAF2]" aria-hidden="true" />
+              Shift 10% Card → QR
+            </Button>
+            <Button variant="pillWhite" size="sm" onClick={resetToBaseline}>
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              Reset
+            </Button>
+          </div>
+        }
+      />
+
       <DemoDisclosureBanner
-        text="Simulation Engine: Outputs below are deterministic mathematical projections based on your sliders and configurable MDR assumptions, not guaranteed earnings."
+        text="Simulation Engine: Outputs below are mathematical projections from your inputs and configurable MDR assumptions, not guaranteed earnings."
         tone="warning"
       />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Controls Panel */}
-        <Card className="lg:col-span-6">
+        <Card className="rounded-[24px] lg:col-span-6">
           <CardHeader
-            title="Configure Proposed Payment Mix"
+            title="Simulation Inputs"
             subtitle="Adjust channel mix %, assumed MDR %, acceptance %, volume, and ticket size"
-            action={
-              <div className="flex gap-2">
-                <Button variant="secondary" size="sm" onClick={applyPresetMixShift}>
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Shift 10% Card → QR
-                </Button>
-                <Button variant="ghost" size="sm" onClick={resetToBaseline}>
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Reset
-                </Button>
-              </div>
-            }
           />
 
-          <div className="mb-4 grid grid-cols-2 gap-3 rounded-lg border border-surface-border bg-surface-subtle p-3">
+          <div className="mb-4 grid grid-cols-2 gap-3 rounded-[16px] border border-[#E5EDF3] bg-[#F2FAFD] p-4">
             <div>
-              <label className="mb-1 block text-xs font-medium text-ink-secondary">
+              <label htmlFor="sim-volume" className="mb-1 block text-xs font-medium text-[#718096]">
                 Attempted Volume
               </label>
               <Input
+                id="sim-volume"
                 type="number"
                 min={10}
                 value={totalVolume}
@@ -184,10 +206,11 @@ export const SimulatorPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-ink-secondary">
+              <label htmlFor="sim-atv" className="mb-1 block text-xs font-medium text-[#718096]">
                 Avg Transaction Value (INR)
               </label>
               <Input
+                id="sim-atv"
                 type="number"
                 min={50}
                 value={atv}
@@ -196,8 +219,8 @@ export const SimulatorPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="space-y-3">
-            <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold uppercase text-ink-secondary">
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-12 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
               <span className="col-span-4">Channel</span>
               <span className="col-span-3">Mix %</span>
               <span className="col-span-2">MDR %</span>
@@ -207,13 +230,14 @@ export const SimulatorPage: React.FC = () => {
             {mix.map((row, idx) => (
               <div
                 key={row.channel}
-                className="grid grid-cols-12 items-center gap-2 rounded-lg border border-surface-border px-2.5 py-2"
+                className="grid grid-cols-12 items-center gap-2 rounded-[14px] border border-[#E5EDF3] bg-white px-3 py-2"
               >
-                <span className="col-span-4 text-xs font-medium text-ink-primary">
+                <span className="col-span-4 text-xs font-medium text-[#172B4D]">
                   {channelLabel(row.channel)}
                 </span>
                 <div className="col-span-3">
                   <Input
+                    aria-label={`${channelLabel(row.channel)} mix percentage`}
                     type="number"
                     step="0.5"
                     min={0}
@@ -229,6 +253,7 @@ export const SimulatorPage: React.FC = () => {
                 </div>
                 <div className="col-span-2">
                   <Input
+                    aria-label={`${channelLabel(row.channel)} MDR percentage`}
                     type="number"
                     step="0.05"
                     min={0}
@@ -244,6 +269,7 @@ export const SimulatorPage: React.FC = () => {
                 </div>
                 <div className="col-span-3">
                   <Input
+                    aria-label={`${channelLabel(row.channel)} success percentage`}
                     type="number"
                     step="0.5"
                     min={0}
@@ -261,11 +287,24 @@ export const SimulatorPage: React.FC = () => {
             ))}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-surface-border pt-3">
-            <span className="text-xs text-ink-secondary">
-              Mix Sum:{' '}
-              <strong className="tabular-nums text-ink-primary">{totalShare.toFixed(1)}%</strong>{' '}
-              (auto-normalized to 100% by engine)
+          {simMutation.isError && (
+            <div className="mt-4">
+              <ErrorState
+                message={
+                  simMutation.error instanceof Error
+                    ? simMutation.error.message
+                    : 'Simulation failed'
+                }
+                onRetry={() => runNow(mix)}
+              />
+            </div>
+          )}
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5EDF3] pt-4">
+            <span className="text-xs text-[#718096]">
+              Mix Total:{' '}
+              <strong className="tabular-nums text-[#002970]">{totalShare.toFixed(1)}%</strong>{' '}
+              (normalized to 100%)
             </span>
             <Button onClick={() => runNow(mix)} disabled={simMutation.isPending}>
               {simMutation.isPending ? 'Calculating...' : 'Run Simulation'}
@@ -273,18 +312,17 @@ export const SimulatorPage: React.FC = () => {
           </div>
         </Card>
 
-        {/* Results Panel */}
-        <div className="space-y-4 lg:col-span-6">
+        <div className="space-y-5 lg:col-span-6">
           {sim && (
             <>
-              <Card>
+              <Card className="rounded-[24px]">
                 <CardHeader
-                  title="Current vs Proposed Scenario"
-                  subtitle="Side-by-side deterministic outcome"
+                  title="Financial Results"
+                  subtitle="Current scenario vs proposed scenario"
                   action={<Badge variant="warning">Simulation Output</Badge>}
                 />
-                <div className="divide-y divide-surface-border text-xs sm:text-sm">
-                  <div className="grid grid-cols-4 py-2 text-[11px] font-semibold uppercase text-ink-secondary">
+                <div className="divide-y divide-[#E5EDF3] text-xs sm:text-sm">
+                  <div className="grid grid-cols-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
                     <span>Metric</span>
                     <span className="text-right">Current</span>
                     <span className="text-right">Proposed</span>
@@ -299,36 +337,36 @@ export const SimulatorPage: React.FC = () => {
                       sim.delta.successfulTransactionsDelta >= 0,
                     ],
                     [
-                      'Overall Success Rate',
+                      'Success Rate',
                       `${sim.currentScenario.overallSuccessRate}%`,
                       `${sim.proposedScenario.overallSuccessRate}%`,
                       `${sim.delta.successRateDeltaPct >= 0 ? '+' : ''}${sim.delta.successRateDeltaPct}%`,
                       sim.delta.successRateDeltaPct >= 0,
                     ],
                     [
-                      'Est. Processing Cost (MDR)',
+                      'Estimated Costs',
                       formatInr(sim.currentScenario.estimatedProcessingCosts),
                       formatInr(sim.proposedScenario.estimatedProcessingCosts),
                       `${sim.delta.processingCostsDeltaInr > 0 ? '+' : ''}${formatInr(sim.delta.processingCostsDeltaInr)}`,
                       sim.delta.processingCostsDeltaInr <= 0,
                     ],
                     [
-                      'Potential Net Proceeds',
+                      'Est. Net Proceeds',
                       formatInr(sim.currentScenario.potentialNetProceeds),
                       formatInr(sim.proposedScenario.potentialNetProceeds),
                       `${sim.delta.netProceedsDeltaInr >= 0 ? '+' : ''}${formatInr(sim.delta.netProceedsDeltaInr)}`,
                       sim.delta.netProceedsDeltaInr >= 0,
                     ],
                   ].map(([label, cur, prop, delta, good]) => (
-                    <div key={String(label)} className="grid grid-cols-4 items-center py-2.5">
-                      <span className="font-medium text-ink-primary">{label}</span>
-                      <span className="text-right tabular-nums text-ink-secondary">{cur}</span>
-                      <span className="text-right tabular-nums font-semibold text-ink-primary">
+                    <div key={String(label)} className="grid grid-cols-4 items-center py-3">
+                      <span className="font-medium text-[#172B4D]">{label}</span>
+                      <span className="text-right tabular-nums text-[#718096]">{cur}</span>
+                      <span className="text-right tabular-nums font-semibold text-[#002970]">
                         {prop}
                       </span>
                       <span
                         className={`text-right tabular-nums font-semibold ${
-                          good ? 'text-status-success' : 'text-status-error'
+                          good ? 'text-[#16845B]' : 'text-[#DC4545]'
                         }`}
                       >
                         {delta}
@@ -338,26 +376,39 @@ export const SimulatorPage: React.FC = () => {
                 </div>
               </Card>
 
-              <Card>
-                <CardHeader title="Scenario Financial Comparison (INR)" />
-                <div className="h-60 w-full">
+              <ChartContainer
+                className="rounded-[24px]"
+                title="Scenario Financial Comparison"
+                subtitle="Gross GTV, Net Proceeds & Estimated MDR"
+              >
+                <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5EAF0" vertical={false} />
-                      <XAxis dataKey="metric" tick={{ fontSize: 11, fill: '#62748A' }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E5EDF3" vertical={false} />
+                      <XAxis
+                        dataKey="metric"
+                        tick={{ fontSize: 11, fill: '#718096' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
                       <YAxis
                         tickFormatter={(v) => formatCompactInr(v)}
-                        tick={{ fontSize: 11, fill: '#62748A' }}
+                        tick={{ fontSize: 11, fill: '#718096' }}
+                        axisLine={false}
+                        tickLine={false}
                         width={68}
                       />
-                      <Tooltip formatter={(v: number) => formatInr(v)} />
+                      <Tooltip
+                        formatter={(v: number) => formatInr(v)}
+                        contentStyle={{ borderRadius: 14, border: '1px solid #E5EDF3', fontSize: 12 }}
+                      />
                       <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Bar dataKey="Current" fill="#62748A" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="Proposed" fill="#00BAF2" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="Current" fill="#D9ECF7" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="Proposed" fill="#00BAF2" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
-              </Card>
+              </ChartContainer>
             </>
           )}
         </div>

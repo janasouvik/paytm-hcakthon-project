@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuth } from '@clerk/react';
 import { authApi, setAuthTokenGetter } from './services/api';
 import { useAppStore } from './store/useAppStore';
+import { ToastProvider } from './components/shared/Toast';
 import { DashboardShell } from './layouts/DashboardShell';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
@@ -91,12 +92,44 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return <>{children}</>;
 };
 
+const ROUTE_DOC_TITLES: Record<string, string> = {
+  '/': 'pocket — Intelligent Payment Growth for Every Merchant',
+  '/login': 'Sign In | pocket',
+  '/register': 'Create Account | pocket',
+  '/dashboard': 'Merchant Overview | pocket',
+  '/payments': 'Payment Intelligence | pocket',
+  '/transactions': 'Transaction History | pocket',
+  '/advisor': 'AI Growth Advisor | pocket',
+  '/leakage': 'Revenue Leakage | pocket',
+  '/simulator': 'What-If Simulator | pocket',
+  '/actions': 'Growth Actions | pocket',
+  '/merchants': 'Merchant Segments | pocket',
+  '/impact': 'Impact Tracker | pocket',
+  '/upload': 'Data Upload | pocket',
+  '/settings': 'Settings | pocket',
+};
+
+const DocumentTitleSync: React.FC = () => {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const matched = Object.keys(ROUTE_DOC_TITLES).find((p) =>
+      p === '/' ? pathname === '/' : pathname.startsWith(p)
+    );
+    document.title =
+      (matched && ROUTE_DOC_TITLES[matched]) ||
+      'pocket — Intelligent Payment Growth for Every Merchant';
+  }, [pathname]);
+  return null;
+};
+
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <ClerkAuthBridge />
-        <Routes>
+      <ToastProvider>
+        <BrowserRouter>
+          <DocumentTitleSync />
+          <ClerkAuthBridge />
+          <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login/*" element={<LoginPage />} />
           <Route path="/register/*" element={<RegisterPage />} />
@@ -123,7 +156,8 @@ export function App() {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </BrowserRouter>
+        </BrowserRouter>
+      </ToastProvider>
     </QueryClientProvider>
   );
 }

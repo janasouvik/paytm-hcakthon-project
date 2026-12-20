@@ -1,16 +1,22 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { Bot, CheckCircle2, RefreshCw, Send, ShieldAlert, Sparkles } from 'lucide-react';
-import { actionsApi, aiApi } from '../services/api';
+import { Link, useNavigate } from 'react-router-dom';
+import { CheckCircle2, RefreshCw, Send, ShieldAlert } from 'lucide-react';
+import { actionsApi, aiApi, analyticsApi } from '../services/api';
 import { useAppStore } from '../store/useAppStore';
 import { StructuredRecommendation } from '../types';
-import { formatCompactInr } from '../utils/format';
-import { ErrorState, PageSkeleton } from '../components/shared/StateFeedback';
-import { Badge, Button, Card, CardHeader, Input } from '../components/ui/primitives';
+import { formatCompactInr, formatPercent } from '../utils/format';
+import {
+  DateRangeBar,
+  ErrorState,
+  PageHeading,
+  PageSkeleton,
+} from '../components/shared/StateFeedback';
+import { useToast } from '../components/shared/Toast';
+import { Badge, Button, Card, CardHeader, Input, StatusIndicator } from '../components/ui/primitives';
 
-const SUGGESTED_QUESTIONS = [
-  'Why did my payment success rate decrease?',
+const DIAGNOSTIC_PROMPTS = [
+  'Why did my payment success rate decrease this month?',
   'Which payment method performs best for my margins?',
   'Where am I losing potential revenue?',
   'Which payment channel should I improve first?',
@@ -21,6 +27,8 @@ export const AiAdvisorPage: React.FC = () => {
   const { dateFilter, merchant } = useAppStore();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { notify } = useToast();
+
   const [question, setQuestion] = useState('');
   const [activeConversationId, setActiveConversationId] = useState<string | undefined>();
   const [sentIds, setSentIds] = useState<Record<string, boolean>>({});
@@ -33,6 +41,16 @@ export const AiAdvisorPage: React.FC = () => {
   const recsQuery = useQuery({
     queryKey: ['ai-recommendations', merchant?._id],
     queryFn: () => aiApi.recommendations(),
+  });
+
+  const contextDashQuery = useQuery({
+    queryKey: ['advisor-context-dashboard', merchant?._id, dateFilter],
+    queryFn: () => analyticsApi.dashboard(dateFilter),
+  });
+
+  const contextLeakageQuery = useQuery({
+    queryKey: ['advisor-context-leakage', merchant?._id, dateFilter],
+    queryFn: () => analyticsApi.leakage(dateFilter),
   });
 
   const askMutation = useMutation({
@@ -56,6 +74,7 @@ export const AiAdvisorPage: React.FC = () => {
     mutationFn: () => aiApi.refreshRecommendations(dateFilter.preset),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['ai-recommendations'] });
+      notify('Diagnostics refreshed from live merchant aggregations.', 'success');
     },
   });
 
@@ -77,6 +96,7 @@ export const AiAdvisorPage: React.FC = () => {
     onSuccess: (_data, variables) => {
       setSentIds((prev) => ({ ...prev, [variables.title]: true }));
       queryClient.invalidateQueries({ queryKey: ['actions'] });
+      notify(`Added "${variables.title}" to Growth Actions queue.`, 'success');
     },
   });
 
@@ -84,13 +104,19 @@ export const AiAdvisorPage: React.FC = () => {
   if (convQuery.isError || recsQuery.isError) {
     const err = convQuery.error || recsQuery.error;
     return (
-      <ErrorState
-        message={err instanceof Error ? err.message : 'Unable to load AI Growth Advisor'}
-        onRetry={() => {
-          void convQuery.refetch();
-          void recsQuery.refetch();
-        }}
-      />
+      <div className="space-y-5">
+        <PageHeading
+          title="Your Merchant Growth Advisor"
+          subtitle="Evidence-based analysis and structured recommendations grounded in real ledger math."
+        />
+        <ErrorState
+          message={err instanceof Error ? err.message : 'Unable to load AI Growth Advisor'}
+          onRetry={() => {
+            void convQuery.refetch();
+            void recsQuery.refetch();
+          }}
+        />
+      </div>
     );
   }
 
@@ -98,6 +124,8 @@ export const AiAdvisorPage: React.FC = () => {
   const activeConversation =
     conversations.find((c) => c._id === activeConversationId) || conversations[0];
   const recommendations = recsQuery.data || [];
+  const kpis = contextDashQuery.data?.kpis;
+  const alerts = contextLeakageQuery.data?.alerts || [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,120 +134,166 @@ export const AiAdvisorPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      <PageHeading
+        title="Your Merchant Growth Advisor"
+        subtitle="Evidence-based analysis, detected opportunities, and structured recommendations."
+        breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'AI Growth Advisor' }]}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <DateRangeBar tone="dark" />
+            <Button
+              variant="pillWhite"
+              size="sm"
+              onClick={() => refreshRecsMutation.mutate()}
+              disabled={refreshRecsMutation.isPending}
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              {refreshRecsMutation.isPending ? 'Refreshing...' : 'Re-run Diagnostics'}
+            </Button>
+          </div>
+        }
+      />
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left Rail: Quick Questions & Conversations */}
-        <div className="space-y-4 lg:col-span-4">
-          <Card>
+        {/* Main Structured Intelligence Panel */}
+        <div className="space-y-5 lg:col-span-8">
+          <Card className="rounded-[24px]">
             <CardHeader
-              title="Ask Your Payment Advisor"
-              subtitle="Questions run against real MongoDB transaction metrics"
+              title="Evidence-Based Analysis"
+              subtitle="Every metric cited is computed by MongoDB pipelines before AI synthesis"
+              action={
+                <div className="flex items-center gap-2">
+                  {conversations.length > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setActiveConversationId(undefined)}
+                    >
+                      New Analysis
+                    </Button>
+                  )}
+                  <Badge variant="info">Grounded Engine</Badge>
+                </div>
+              }
             />
-            <div className="space-y-2">
-              {SUGGESTED_QUESTIONS.map((q) => (
+
+            <div className="mb-4 flex flex-wrap gap-1.5">
+              {DIAGNOSTIC_PROMPTS.map((prompt) => (
                 <button
-                  key={q}
+                  key={prompt}
                   type="button"
-                  onClick={() => askMutation.mutate(q)}
+                  onClick={() => askMutation.mutate(prompt)}
                   disabled={askMutation.isPending}
-                  className="w-full rounded-lg border border-surface-border bg-surface-subtle px-3 py-2 text-left text-xs font-medium text-ink-primary transition-colors hover:border-brand-blue hover:bg-brand-blueSoft/50 disabled:opacity-50"
+                  className="rounded-full border border-[#E5EDF3] bg-[#F2FAFD] px-3 py-1.5 text-left text-xs font-medium text-[#172B4D] transition-colors hover:border-[#00BAF2] hover:bg-[#E6F8FE] disabled:opacity-50"
                 >
-                  {q}
+                  {prompt}
                 </button>
               ))}
             </div>
-          </Card>
 
-          <Card>
-            <CardHeader
-              title="Recent Analyses"
-              action={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setActiveConversationId(undefined)}
-                >
-                  New Thread
-                </Button>
-              }
-            />
-            {conversations.length === 0 ? (
-              <p className="text-xs text-ink-secondary">
-                No conversations yet. Click a suggested question to run an analysis.
-              </p>
-            ) : (
-              <div className="space-y-1.5">
-                {conversations.map((c) => (
+            <form onSubmit={handleSubmit} className="mb-5 flex gap-2">
+              <Input
+                aria-label="Ask AI Growth Advisor"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                placeholder="Ask why success rate changed, which channel performs best, or where revenue is leaking..."
+              />
+              <Button type="submit" disabled={askMutation.isPending || !question.trim()}>
+                <Send className="h-4 w-4" aria-hidden="true" />
+                Analyze
+              </Button>
+            </form>
+
+            {askMutation.isError && (
+              <div className="mb-4">
+                <ErrorState
+                  message={
+                    askMutation.error instanceof Error
+                      ? askMutation.error.message
+                      : 'Unable to run AI analysis'
+                  }
+                  onRetry={() => {
+                    if (question.trim()) askMutation.mutate(question.trim());
+                  }}
+                />
+              </div>
+            )}
+
+            {conversations.length > 1 && (
+              <div className="mb-4 flex items-center gap-1.5 overflow-x-auto pb-1">
+                {conversations.slice(0, 5).map((c) => (
                   <button
                     key={c._id}
                     type="button"
                     onClick={() => setActiveConversationId(c._id)}
-                    className={`w-full truncate rounded-lg px-2.5 py-2 text-left text-xs ${
+                    className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${
                       activeConversation?._id === c._id
-                        ? 'bg-brand-blueSoft font-semibold text-navy-900'
-                        : 'text-ink-secondary hover:bg-surface-subtle'
+                        ? 'border-[#00BAF2] bg-[#E6F8FE] text-[#002970]'
+                        : 'border-[#E5EDF3] bg-white text-[#718096] hover:text-[#172B4D]'
                     }`}
                   >
-                    {c.title}
+                    {c.title.slice(0, 38)}
                   </button>
                 ))}
               </div>
             )}
-          </Card>
-        </div>
 
-        {/* Right Pane: Grounded Conversation Thread */}
-        <Card className="flex flex-col lg:col-span-8">
-          <CardHeader
-            title="Grounded AI Reasoning Thread"
-            subtitle="Deterministic financial facts + modular LLM/fallback reasoning"
-            action={
-              <Badge variant="info">
-                <Bot className="h-3 w-3" /> Grounded Mode
-              </Badge>
-            }
-          />
+            <div className="space-y-4">
+              {askMutation.isPending && (
+                <div className="rounded-[18px] border border-[#B8E6FA] bg-[#E6F8FE] p-4 text-xs text-[#002970]">
+                  Computing transaction aggregations and generating structured recommendations...
+                </div>
+              )}
 
-          <div className="mb-4 max-h-[520px] flex-1 space-y-4 overflow-y-auto pr-1">
-            {!activeConversation || activeConversation.messages.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-surface-border bg-surface-subtle p-6 text-center">
-                <Sparkles className="mx-auto mb-2 h-6 w-6 text-brand-blueDark" />
-                <p className="text-sm font-semibold text-ink-primary">
-                  Ready to inspect {merchant?.businessName}&apos;s payment mix
-                </p>
-                <p className="mt-1 text-xs text-ink-secondary">
-                  Ask a question below or select a prompt on the left. Every figure returned is
-                  verified by backend analytics services.
-                </p>
-              </div>
-            ) : (
-              activeConversation.messages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={
-                    msg.role === 'user'
-                      ? 'ml-auto max-w-[85%] rounded-xl bg-navy-900 px-4 py-3 text-sm text-white'
-                      : 'rounded-xl border border-surface-border bg-surface-subtle p-4 text-sm text-ink-primary'
-                  }
-                >
-                  {msg.role === 'user' ? (
-                    <p>{msg.content}</p>
+              {!activeConversation || activeConversation.messages.length === 0 ? (
+                <div className="rounded-[18px] border border-dashed border-[#E5EDF3] bg-[#F2FAFD] p-8 text-center">
+                  <p className="text-sm font-semibold text-[#002970]">
+                    Ready to analyze {merchant?.businessName || 'your merchant'} payment mix
+                  </p>
+                  <p className="mt-1 text-xs text-[#718096]">
+                    Choose a diagnostic prompt above or ask a custom question. Each analysis breaks
+                    down Opportunity Detected, Supporting Data, Recommended Action, and Estimated
+                    Impact.
+                  </p>
+                </div>
+              ) : (
+                activeConversation.messages.map((msg, idx) =>
+                  msg.role === 'user' ? (
+                    <div
+                      key={idx}
+                      className="rounded-[18px] border border-[#E5EDF3] bg-[#F2FAFD] px-4 py-3"
+                    >
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[#718096]">
+                        Merchant Inquiry
+                      </span>
+                      <p className="mt-1 text-sm font-medium text-[#002970]">{msg.content}</p>
+                    </div>
                   ) : (
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold uppercase tracking-wide text-navy-900">
-                          VyaparIQ Analysis
+                    <div
+                      key={idx}
+                      className="space-y-4 rounded-[20px] border border-[#E5EDF3] bg-white p-5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EDF3] pb-3">
+                        <span className="text-xs font-semibold text-[#002970]">
+                          Opportunity Detected &amp; Analysis
                         </span>
                         <Badge variant="neutral">Engine: {msg.providerUsed || 'deterministic'}</Badge>
                       </div>
-                      <p className="leading-relaxed text-ink-primary">{msg.content}</p>
+
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
+                          Observation
+                        </p>
+                        <p className="mt-1 text-sm leading-relaxed text-[#172B4D]">{msg.content}</p>
+                      </div>
 
                       {msg.keyFindings && msg.keyFindings.length > 0 && (
-                        <div className="rounded-lg border border-surface-border bg-white p-3">
-                          <p className="mb-1.5 text-[11px] font-semibold uppercase text-ink-secondary">
-                            Verified Evidence
+                        <div className="rounded-[16px] border border-[#E5EDF3] bg-[#F2FAFD] p-4">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
+                            Supporting Transaction Data
                           </p>
-                          <ul className="list-disc space-y-1 pl-4 text-xs text-ink-primary">
+                          <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-[#172B4D]">
                             {msg.keyFindings.map((f, i) => (
                               <li key={i}>{f}</li>
                             ))}
@@ -227,147 +301,180 @@ export const AiAdvisorPage: React.FC = () => {
                         </div>
                       )}
 
+                      {msg.structuredRecommendations && msg.structuredRecommendations.length > 0 && (
+                        <div className="space-y-2.5">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
+                            Recommended Action &amp; Estimated Impact
+                          </p>
+                          {msg.structuredRecommendations.map((r, rIdx) => (
+                            <div
+                              key={rIdx}
+                              className="rounded-[16px] border border-[#E5EDF3] bg-[#F2FAFD] p-4 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-semibold text-[#002970]">{r.title}</span>
+                                <Badge variant="info">{r.targetChannel}</Badge>
+                              </div>
+                              <p className="mt-1.5 text-[#718096]">
+                                <strong className="text-[#172B4D]">Explanation:</strong>{' '}
+                                {r.rootCauseHypothesis}
+                              </p>
+                              <p className="mt-1 text-[#172B4D]">
+                                <strong>Recommended Action:</strong> {r.recommendedAction}
+                              </p>
+                              <p className="mt-1.5 font-semibold text-[#16845B]">
+                                Estimated Impact: {r.estimatedImpact.summary} (
+                                {formatCompactInr(r.estimatedImpact.monthlyNetGainInr)} est.)
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                       {msg.uncertaintyAndLimitations && (
-                        <div className="flex items-start gap-2 rounded-lg border border-[#f4d8a8] bg-status-warningSoft px-3 py-2 text-[11px] text-[#8a570c]">
-                          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                          <span>{msg.uncertaintyAndLimitations}</span>
+                        <div className="flex items-start gap-2 rounded-[14px] border border-[#B8E6FA] bg-[#E6F8FE] px-3.5 py-2.5 text-[11px] text-[#002970]">
+                          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#007FC4]" aria-hidden="true" />
+                          <span>
+                            <strong>Confidence &amp; Limitations:</strong>{' '}
+                            {msg.uncertaintyAndLimitations}
+                          </span>
                         </div>
                       )}
                     </div>
-                  )}
-                </div>
-              ))
-            )}
+                  )
+                )
+              )}
+            </div>
+          </Card>
+        </div>
 
-            {askMutation.isPending && (
-              <div className="rounded-xl border border-surface-border bg-surface-subtle p-4 text-xs text-ink-secondary">
-                Computing backend transaction aggregations and generating grounded recommendations...
+        {/* Right Contextual Rail */}
+        <div className="space-y-5 lg:col-span-4">
+          <Card className="rounded-[24px]">
+            <CardHeader
+              title="Merchant Performance Context"
+              subtitle={
+                merchant ? `${merchant.businessName} · ${dateFilter.preset.toUpperCase()}` : undefined
+              }
+            />
+            {kpis ? (
+              <div className="divide-y divide-[#E5EDF3] text-xs">
+                {[
+                  ['Payment Success Rate', formatPercent(kpis.paymentSuccessRate)],
+                  ['Gross Payment Volume', formatCompactInr(kpis.totalTransactionValue)],
+                  ['Estimated MDR Cost', formatCompactInr(kpis.estimatedPaymentCosts)],
+                  ['Net Proceeds', formatCompactInr(kpis.netProceeds)],
+                  ['Attempted Failed Value', formatCompactInr(kpis.attemptedFailedValue)],
+                ].map(([label, val]) => (
+                  <div key={label} className="flex items-center justify-between py-2.5">
+                    <span className="text-[#718096]">{label}</span>
+                    <span className="tabular-nums font-semibold text-[#002970]">{val}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[#718096]">Loading merchant context...</p>
+            )}
+          </Card>
+
+          <Card className="rounded-[24px]">
+            <CardHeader
+              title="Identified Opportunities"
+              subtitle="Signals detected in ledger"
+              action={
+                <Link to="/leakage" className="text-xs font-semibold text-[#007FC4] hover:text-[#002970] hover:underline">
+                  Inspect all
+                </Link>
+              }
+            />
+            {alerts.length === 0 ? (
+              <p className="text-xs text-[#718096]">No active anomalies detected.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {alerts.slice(0, 3).map((alert) => (
+                  <div
+                    key={alert.id}
+                    className="rounded-[16px] border border-[#E5EDF3] bg-[#F2FAFD] p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <StatusIndicator
+                        status={alert.severity}
+                        tone={
+                          alert.severity === 'CRITICAL'
+                            ? 'error'
+                            : alert.severity === 'HIGH'
+                              ? 'warning'
+                              : 'info'
+                        }
+                      />
+                      <span className="text-[11px] text-[#718096]">{alert.channel}</span>
+                    </div>
+                    <p className="mt-1.5 font-medium text-[#172B4D]">{alert.title}</p>
+                  </div>
+                ))}
               </div>
             )}
-          </div>
+          </Card>
 
-          {askMutation.isError && (
-            <p className="mb-3 text-xs text-status-error">
-              {askMutation.error instanceof Error ? askMutation.error.message : 'Advisor failed'}
-            </p>
-          )}
-
-          <form onSubmit={handleSubmit} className="flex gap-2 border-t border-surface-border pt-3">
-            <Input
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Ask why success rate dropped, which channel costs most, or where revenue is leaking..."
+          <Card className="rounded-[24px]">
+            <CardHeader
+              title="Recommended Actions"
+              subtitle="Human approval required before simulated rollout"
             />
-            <Button type="submit" disabled={askMutation.isPending || !question.trim()}>
-              <Send className="h-4 w-4" />
-              Ask
-            </Button>
-          </form>
-        </Card>
-      </div>
-
-      {/* Structured Recommendations Queue */}
-      <Card>
-        <CardHeader
-          title="Structured AI Recommendations"
-          subtitle="Every recommendation includes supporting evidence, root-cause hypothesis, confidence level, and human approval gate"
-          action={
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => refreshRecsMutation.mutate()}
-              disabled={refreshRecsMutation.isPending}
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              {refreshRecsMutation.isPending ? 'Refreshing...' : 'Re-run Diagnostics'}
-            </Button>
-          }
-        />
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {recommendations.slice(0, 4).map((rec, idx) => {
-            const isSent = sentIds[rec.title] || rec.status === 'CONVERTED';
-            return (
-              <div
-                key={rec._id || idx}
-                className="flex flex-col justify-between rounded-xl border border-surface-border bg-surface-subtle/50 p-4"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge
-                        variant={
+            <div className="space-y-3">
+              {recommendations.slice(0, 4).map((rec, idx) => {
+                const isSent = sentIds[rec.title] || rec.status === 'CONVERTED';
+                return (
+                  <div
+                    key={rec._id || idx}
+                    className="rounded-[16px] border border-[#E5EDF3] bg-[#F2FAFD] p-3.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <StatusIndicator
+                        status={`${rec.priority} Priority`}
+                        tone={
                           rec.priority === 'CRITICAL'
                             ? 'error'
                             : rec.priority === 'HIGH'
                               ? 'warning'
                               : 'info'
                         }
-                      >
-                        {rec.priority} Priority
-                      </Badge>
-                      <Badge variant="neutral">Confidence: {rec.confidenceLevel}</Badge>
-                      <Badge variant="info">{rec.targetChannel}</Badge>
+                      />
+                      <span className="text-[11px] text-[#718096]">
+                        {rec.confidenceLevel} confidence
+                      </span>
                     </div>
-                    {rec.approvalRequired && <Badge variant="warning">Approval Required</Badge>}
+                    <h4 className="mt-2 font-semibold text-[#002970]">{rec.title}</h4>
+                    <p className="mt-1 text-[#718096]">{rec.recommendedAction}</p>
+                    <p className="mt-1.5 font-semibold text-[#16845B]">
+                      Est. impact: {formatCompactInr(rec.estimatedImpact.monthlyNetGainInr)}
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#E5EDF3] pt-2.5">
+                      <Button variant="secondary" size="sm" onClick={() => navigate('/simulator')}>
+                        Simulate
+                      </Button>
+                      {isSent ? (
+                        <Button variant="ghost" size="sm" onClick={() => navigate('/actions')}>
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[#16845B]" aria-hidden="true" />
+                          Queued
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          onClick={() => sendToActionMutation.mutate(rec)}
+                          disabled={sendToActionMutation.isPending}
+                        >
+                          Send to Actions
+                        </Button>
+                      )}
+                    </div>
                   </div>
-
-                  <h4 className="text-sm font-semibold text-ink-primary">{rec.title}</h4>
-                  <p className="text-xs text-ink-secondary">
-                    <strong className="text-ink-primary">Problem:</strong> {rec.problemIdentified}
-                  </p>
-                  <div className="rounded-lg border border-surface-border bg-white p-2.5 text-xs">
-                    <p className="font-semibold text-ink-primary">Supporting Evidence:</p>
-                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink-secondary">
-                      {rec.supportingEvidence.map((ev, i) => (
-                        <li key={i}>{ev}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  <p className="text-xs text-ink-secondary">
-                    <strong className="text-ink-primary">Root-Cause Hypothesis:</strong>{' '}
-                    {rec.rootCauseHypothesis}
-                  </p>
-                  <p className="text-xs text-ink-primary">
-                    <strong>Recommended Action:</strong> {rec.recommendedAction}
-                  </p>
-                  <p className="text-xs font-medium text-status-success">
-                    Estimated Impact: {rec.estimatedImpact.summary} (
-                    {formatCompactInr(rec.estimatedImpact.monthlyNetGainInr)} potential)
-                  </p>
-                  <p className="text-[11px] text-ink-muted">
-                    Uncertainty: {rec.uncertaintyNotes}
-                  </p>
-                </div>
-
-                <div className="mt-4 flex items-center justify-between border-t border-surface-border pt-3">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => navigate('/simulator')}
-                  >
-                    Test in Simulator
-                  </Button>
-                  {isSent ? (
-                    <Button variant="ghost" size="sm" onClick={() => navigate('/actions')}>
-                      <CheckCircle2 className="h-3.5 w-3.5 text-status-success" />
-                      Queued in Actions
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      onClick={() => sendToActionMutation.mutate(rec)}
-                      disabled={sendToActionMutation.isPending}
-                    >
-                      Send to Growth Actions
-                    </Button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          </Card>
         </div>
-      </Card>
+      </div>
     </div>
   );
 };

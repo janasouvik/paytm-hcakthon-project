@@ -23,10 +23,19 @@ function resolveApiBaseUrl(): string {
     '/api/v1'
   ).trim();
   const normalized = raw.replace(/\/+$/, '');
+  if (!normalized) {
+    return '/api/v1';
+  }
+  if (normalized.endsWith('/api/v1')) {
+    return normalized;
+  }
   if (normalized.endsWith('/api')) {
     return `${normalized}/v1`;
   }
-  return normalized || '/api/v1';
+  if (/^https?:\/\/[^/]+$/i.test(normalized)) {
+    return `${normalized}/api/v1`;
+  }
+  return normalized;
 }
 
 const API_BASE = resolveApiBaseUrl();

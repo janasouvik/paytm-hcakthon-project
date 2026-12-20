@@ -53,7 +53,7 @@ function sanitizeInputs(req: Request, _res: Response, next: NextFunction): void 
 export function createApp() {
   const app = express();
   const allowedOrigins = env.CLIENT_ORIGIN.split(',')
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
   app.use(helmet());

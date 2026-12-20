@@ -1,9 +1,10 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
 
 export interface IUser extends Document {
+  clerkUserId?: string;
   name: string;
   email: string;
-  passwordHash: string;
+  passwordHash?: string;
   role: 'merchant_owner' | 'analyst';
   merchantId: Types.ObjectId;
   isDemoUser: boolean;
@@ -20,9 +21,10 @@ export interface IUser extends Document {
 
 const UserSchema = new Schema<IUser>(
   {
+    clerkUserId: { type: String, unique: true, sparse: true, index: true },
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
-    passwordHash: { type: String, required: true },
+    passwordHash: { type: String, required: false },
     role: { type: String, enum: ['merchant_owner', 'analyst'], default: 'merchant_owner' },
     merchantId: { type: Schema.Types.ObjectId, ref: 'Merchant', required: true, index: true },
     isDemoUser: { type: Boolean, default: false },

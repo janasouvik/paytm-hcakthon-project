@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Show, SignInButton, SignUpButton, UserButton, useAuth } from '@clerk/react';
 import {
   Activity,
   AlertOctagon,
@@ -17,19 +18,24 @@ import { Badge, Button, Card } from '../components/ui/primitives';
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
-  const { setAuth, token } = useAppStore();
+  const { isSignedIn } = useAuth();
+  const { setProfile } = useAppStore();
   const [demoLoading, setDemoLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleLaunchDemo = async () => {
     setError('');
+    if (!isSignedIn) {
+      navigate('/register');
+      return;
+    }
     setDemoLoading(true);
     try {
-      const res = await authApi.demoLogin();
-      setAuth(res.token, res.user, res.merchant);
+      const res = await authApi.loadDemoData();
+      setProfile(res.user, res.merchant);
       navigate('/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to launch demo right now.');
+      setError(err instanceof Error ? err.message : 'Unable to load sample data right now.');
     } finally {
       setDemoLoading(false);
     }
@@ -47,25 +53,27 @@ export const LandingPage: React.FC = () => {
             <span className="text-base font-bold tracking-tight text-navy-900">VyaparIQ</span>
           </div>
           <div className="flex items-center gap-2.5">
-            {token ? (
+            <Show when="signed-in">
               <Link to="/dashboard">
                 <Button variant="primary" size="sm">
                   Open Workspace
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               </Link>
-            ) : (
-              <>
-                <Link to="/login">
-                  <Button variant="secondary" size="sm">
-                    Sign in
-                  </Button>
-                </Link>
-                <Button variant="primary" size="sm" onClick={handleLaunchDemo} disabled={demoLoading}>
-                  {demoLoading ? 'Loading Demo...' : 'Explore Live Demo'}
+              <UserButton />
+            </Show>
+            <Show when="signed-out">
+              <SignInButton mode="redirect" forceRedirectUrl="/dashboard">
+                <Button variant="secondary" size="sm">
+                  Sign in
                 </Button>
-              </>
-            )}
+              </SignInButton>
+              <SignUpButton mode="redirect" forceRedirectUrl="/dashboard">
+                <Button variant="primary" size="sm">
+                  Sign up
+                </Button>
+              </SignUpButton>
+            </Show>
           </div>
         </div>
       </header>

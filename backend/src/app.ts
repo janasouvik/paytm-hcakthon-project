@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { clerkMiddleware } from '@clerk/express';
 import { env } from './config/env';
 import { errorHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimiter';
@@ -30,6 +31,7 @@ export function createApp() {
   app.use(express.json({ limit: '2mb' }));
   app.use(requestLogger);
   app.use('/api', apiRateLimiter);
+  app.use(clerkMiddleware());
 
   app.get('/api/v1/health', (_req, res) => {
     res.json({

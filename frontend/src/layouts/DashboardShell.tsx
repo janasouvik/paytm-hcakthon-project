@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Show, SignInButton, SignUpButton, UserButton, useUser } from '@clerk/react';
 import {
   Activity,
   AlertOctagon,
@@ -9,7 +10,6 @@ import {
   CreditCard,
   LayoutDashboard,
   ListOrdered,
-  LogOut,
   Menu,
   Settings,
   Sliders,
@@ -72,19 +72,17 @@ const ROUTE_TITLES: Record<string, string> = {
 
 export const DashboardShell: React.FC = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { merchant, user, logout } = useAppStore();
+  const { merchant, user } = useAppStore();
+  const { user: clerkUser } = useUser();
   const location = useLocation();
-  const navigate = useNavigate();
 
   const pageTitle = ROUTE_TITLES[location.pathname] || 'VyaparIQ';
   const showDateFilter = ['/dashboard', '/payments', '/advisor', '/leakage', '/simulator', '/transactions'].includes(
     location.pathname
   );
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
-  };
+  const displayName = clerkUser?.fullName || user?.name || 'Merchant Owner';
+  const displayEmail = clerkUser?.primaryEmailAddress?.emailAddress || user?.email || '';
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white">
@@ -153,21 +151,22 @@ export const DashboardShell: React.FC = () => {
       </nav>
 
       <div className="border-t border-surface-border p-3">
-        <div className="mb-2 flex items-center justify-between px-2">
-          <div className="min-w-0">
-            <p className="truncate text-xs font-medium text-ink-primary">{user?.name}</p>
-            <p className="truncate text-[11px] text-ink-secondary">{user?.email}</p>
+        <Show when="signed-in">
+          <div className="flex items-center gap-2.5 px-2 py-1">
+            <UserButton />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium text-ink-primary">{displayName}</p>
+              <p className="truncate text-[11px] text-ink-secondary">{displayEmail}</p>
+            </div>
+            {user?.isDemoUser && <Badge variant="info">Demo</Badge>}
           </div>
-          {user?.isDemoUser && <Badge variant="info">Demo</Badge>}
-        </div>
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-status-error"
-        >
-          <LogOut className="h-4 w-4" />
-          Sign out
-        </button>
+        </Show>
+        <Show when="signed-out">
+          <div className="flex items-center gap-2 px-2 py-1">
+            <SignInButton />
+            <SignUpButton />
+          </div>
+        </Show>
       </div>
     </div>
   );
@@ -211,7 +210,12 @@ export const DashboardShell: React.FC = () => {
               </Badge>
             )}
           </div>
-          {showDateFilter && <DateRangeBar />}
+          <div className="flex items-center gap-3">
+            {showDateFilter && <DateRangeBar />}
+            <Show when="signed-in">
+              <UserButton />
+            </Show>
+          </div>
         </header>
 
         <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 sm:p-6">

@@ -1,5 +1,26 @@
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+const TEST_CLERK_USER_ID = 'user_test_aarav_demo';
+let mockedAuthUserId: string | null = TEST_CLERK_USER_ID;
+
+vi.mock('@clerk/express', () => ({
+  clerkMiddleware: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+  getAuth: () => ({ userId: mockedAuthUserId }),
+  clerkClient: {
+    users: {
+      getUser: async (id: string) => ({
+        id,
+        firstName: 'Aarav',
+        lastName: 'Mehta',
+        username: 'aarav',
+        primaryEmailAddressId: 'email_1',
+        emailAddresses: [{ id: 'email_1', emailAddress: 'demo@aaravelectronics.in' }],
+      }),
+    },
+  },
+}));
+
 import { createApp } from '../src/app';
 import { connectDatabase, disconnectDatabase } from '../src/config/db';
 import { seedAllDemoData } from '../src/seed/seedService';
@@ -8,7 +29,7 @@ const TEST_URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/vyap
 
 describe('VyaparIQ End-to-End Backend API', () => {
   const app = createApp();
-  let demoToken = '';
+  const demoToken = 'mock-clerk-session-token';
   let createdActionId = '';
 
   beforeAll(async () => {
@@ -27,34 +48,22 @@ describe('VyaparIQ End-to-End Backend API', () => {
     expect(res.body.data.status).toBe('ok');
   });
 
-  it('authenticates via one-click demo login as Aarav Electronics', async () => {
-    const res = await request(app).post('/api/v1/auth/demo').send({});
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(res.body.data.token).toBeTruthy();
-    expect(res.body.data.merchant.businessName).toBe('Aarav Electronics');
-    demoToken = res.body.data.token;
+  it('rejects unauthenticated requests to protected routes', async () => {
+    mockedAuthUserId = null;
+    const res = await request(app).get('/api/v1/auth/me');
+    expect(res.status).toBe(401);
+    expect(res.body.success).toBe(false);
+    mockedAuthUserId = TEST_CLERK_USER_ID;
   });
 
-  it('registers and logs in a new merchant account', async () => {
-    const email = `test_${Date.now()}@merchant.in`;
-    const reg = await request(app).post('/api/v1/auth/register').send({
-      name: 'Test Owner',
-      email,
-      password: 'Password123',
-      businessName: 'Test Store',
-      category: 'Grocery',
-      city: 'Pune',
-    });
-    expect(reg.status).toBe(201);
-    expect(reg.body.data.token).toBeTruthy();
-
-    const login = await request(app).post('/api/v1/auth/login').send({
-      email,
-      password: 'Password123',
-    });
-    expect(login.status).toBe(200);
-    expect(login.body.data.user.email).toBe(email);
+  it('links Clerk user to seeded demo merchant via /auth/me', async () => {
+    const res = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${demoToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.user.clerkUserId).toBe(TEST_CLERK_USER_ID);
+    expect(res.body.data.merchant.businessName).toBe('Aarav Electronics');
   });
 
   it('computes deterministic dashboard KPIs and 6-channel payment intelligence', async () => {

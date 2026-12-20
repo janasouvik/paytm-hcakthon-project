@@ -1,4 +1,4 @@
-import bcrypt from 'bcryptjs';
+import { Types } from 'mongoose';
 import { CHANNEL_META, PAYMENT_CHANNELS, PaymentChannel, TransactionStatus } from '../config/constants';
 import { AIConversation } from '../models/AIConversation';
 import { Campaign } from '../models/Campaign';
@@ -302,7 +302,6 @@ export async function seedAllDemoData(forceReset = false) {
   }
 
   const rng = createRng(20261215);
-  const demoPasswordHash = await bcrypt.hash('Demo@1234', 10);
 
   let demoMerchant = null;
   let demoUser = null;
@@ -345,7 +344,6 @@ export async function seedAllDemoData(forceReset = false) {
     const user = await User.create({
       name: spec.ownerName,
       email: spec.email,
-      passwordHash: demoPasswordHash,
       role: 'merchant_owner',
       merchantId: merchant._id,
       isDemoUser: spec.isDemo,
@@ -481,4 +479,40 @@ export async function seedAllDemoData(forceReset = false) {
 
 export async function ensureDemoSeeded() {
   return seedAllDemoData(false);
+}
+
+export async function populateMerchantSampleData(merchantId: Types.ObjectId): Promise<number> {
+  const rng = createRng(20261215 + Math.floor(Date.now() % 10000));
+  const spec = MERCHANT_SPECS[0];
+  const prefix = `SMP_${merchantId.toString().slice(-4).toUpperCase()}`;
+  const txDocs = generateMerchantTransactions(merchantId, spec, prefix, rng);
+  await Transaction.insertMany(txDocs);
+
+  const facts = await buildFactPacket(merchantId.toString(), '30d');
+  const recDrafts = generateDeterministicRecommendations(facts);
+  const savedRecs = await Recommendation.insertMany(
+    recDrafts.map((d) => ({
+      merchantId,
+      ...d,
+      status: 'OPEN',
+      source: 'DETERMINISTIC_ENGINE',
+    }))
+  );
+
+  await GrowthAction.create({
+    merchantId,
+    recommendationId: savedRecs[0]?._id,
+    title: 'Enable Smart UPI Fallback on Credit Card 3DS Timeouts',
+    actionType: 'IMPROVE_ACCEPTANCE',
+    description:
+      'Automatically present a one-tap Paytm UPI Intent fallback whenever Credit Card 3DS authorization stalls or fails.',
+    targetChannel: 'CREDIT_CARD',
+    expectedImpactSummary: 'Projected +3.8% card-checkout recovery via UPI fallback',
+    estimatedMonthlyGainInr: Math.round(facts.attemptedFailedValueInr * 0.28),
+    estimatedSuccessLiftPct: 3.4,
+    status: 'PENDING_REVIEW',
+    isSimulated: true,
+  });
+
+  return txDocs.length;
 }

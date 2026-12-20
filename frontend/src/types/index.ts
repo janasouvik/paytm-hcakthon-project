@@ -10,6 +10,7 @@ export type DatePreset = 'today' | '7d' | '30d' | '90d' | 'custom';
 
 export interface UserProfile {
   id: string;
+  clerkUserId?: string;
   name: string;
   email: string;
   role: string;

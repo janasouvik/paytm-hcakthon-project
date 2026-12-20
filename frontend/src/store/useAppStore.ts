@@ -9,30 +9,28 @@ interface DateFilterState {
 }
 
 interface AppState {
-  token: string | null;
   user: UserProfile | null;
   merchant: MerchantProfile | null;
   dateFilter: DateFilterState;
-  setAuth: (token: string, user: UserProfile, merchant: MerchantProfile) => void;
+  setProfile: (user: UserProfile, merchant: MerchantProfile) => void;
   setMerchant: (merchant: MerchantProfile) => void;
   setDateFilter: (filter: DateFilterState) => void;
-  logout: () => void;
+  clearProfile: () => void;
 }
 
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
-      token: null,
       user: null,
       merchant: null,
       dateFilter: { preset: '30d' },
-      setAuth: (token, user, merchant) => set({ token, user, merchant }),
+      setProfile: (user, merchant) => set({ user, merchant }),
       setMerchant: (merchant) => set({ merchant }),
       setDateFilter: (dateFilter) => set({ dateFilter }),
-      logout: () => set({ token: null, user: null, merchant: null }),
+      clearProfile: () => set({ user: null, merchant: null }),
     }),
     {
-      name: 'vyapariq-auth-store',
+      name: 'vyapariq-app-store',
     }
   )
 );

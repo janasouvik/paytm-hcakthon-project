@@ -13,6 +13,17 @@ import {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
+let tokenGetter: (() => Promise<string | null>) | null = null;
+
+export function setAuthTokenGetter(getter: (() => Promise<string | null>) | null) {
+  tokenGetter = getter;
+}
+
+export async function getAuthToken(): Promise<string | null> {
+  if (!tokenGetter) return null;
+  return tokenGetter();
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -27,7 +38,7 @@ async function request<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const token = useAppStore.getState().token;
+  const token = await getAuthToken();
   const headers = new Headers(options.headers || {});
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
@@ -39,6 +50,7 @@ async function request<T>(
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers,
+    credentials: 'include',
   });
 
   const contentType = res.headers.get('content-type') || '';
@@ -56,7 +68,7 @@ async function request<T>(
 
   if (!res.ok || !json.success) {
     if (res.status === 401) {
-      useAppStore.getState().logout();
+      useAppStore.getState().clearProfile();
     }
     throw new ApiError(
       json.error?.message || 'An error occurred while communicating with the server',
@@ -69,13 +81,14 @@ async function request<T>(
 }
 
 async function requestWithMeta<T>(path: string): Promise<{ data: T; meta: Record<string, number> }> {
-  const token = useAppStore.getState().token;
+  const token = await getAuthToken();
   const res = await fetch(`${API_BASE}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: 'include',
   });
   const json = await res.json();
   if (!res.ok || !json.success) {
-    if (res.status === 401) useAppStore.getState().logout();
+    if (res.status === 401) useAppStore.getState().clearProfile();
     throw new ApiError(json.error?.message || 'Request failed', res.status);
   }
   return { data: json.data, meta: json.meta || {} };
@@ -91,32 +104,15 @@ function dateQuery(filter: { preset: string; startDate?: string; endDate?: strin
 }
 
 export const authApi = {
-  login: (payload: { email: string; password: string }) =>
-    request<{ token: string; user: UserProfile; merchant: MerchantProfile }>('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  register: (payload: {
-    name: string;
-    email: string;
-    password: string;
-    businessName: string;
-    category: string;
-    city: string;
-  }) =>
-    request<{ token: string; user: UserProfile; merchant: MerchantProfile }>('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  demoLogin: () =>
-    request<{ token: string; user: UserProfile; merchant: MerchantProfile }>('/auth/demo', {
+  loadDemoData: () =>
+    request<{
+      message: string;
+      transactionsCount: number;
+      user: UserProfile;
+      merchant: MerchantProfile;
+    }>('/auth/demo', {
       method: 'POST',
       body: JSON.stringify({}),
-    }),
-  forgotPassword: (email: string) =>
-    request<{ message: string; simulated: boolean }>('/auth/forgot-password', {
-      method: 'POST',
-      body: JSON.stringify({ email }),
     }),
   me: () => request<{ user: UserProfile; merchant: MerchantProfile }>('/auth/me'),
 };

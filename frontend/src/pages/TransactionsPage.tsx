@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Search } from 'lucide-react';
-import { transactionsApi } from '../services/api';
+import { getAuthToken, transactionsApi } from '../services/api';
 import { useAppStore } from '../store/useAppStore';
 import { TransactionItem } from '../types';
 import { channelLabel, formatDateTime, formatInr } from '../utils/format';
@@ -21,7 +21,7 @@ import {
 } from '../components/ui/primitives';
 
 export const TransactionsPage: React.FC = () => {
-  const { dateFilter, merchant, token } = useAppStore();
+  const { dateFilter, merchant } = useAppStore();
   const [page, setPage] = useState(1);
   const [channel, setChannel] = useState('');
   const [status, setStatus] = useState('');
@@ -44,8 +44,10 @@ export const TransactionsPage: React.FC = () => {
   });
 
   const handleExport = async () => {
+    const token = await getAuthToken();
     const res = await fetch(transactionsApi.exportUrl(dateFilter.preset), {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
     });
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

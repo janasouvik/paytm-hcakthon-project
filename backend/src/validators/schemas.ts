@@ -71,6 +71,11 @@ export const updateActionStatusSchema = z.object({
   notes: z.string().max(600).optional(),
 });
 
+export const updateRecommendationStatusSchema = z.object({
+  status: z.enum(['OPEN', 'REVIEWED', 'ACCEPTED', 'REJECTED', 'COMPLETED', 'DISMISSED']),
+  notes: z.string().max(600).optional(),
+});
+
 export const updateSettingsSchema = z.object({
   businessName: z.string().min(2).max(120).optional(),
   ownerName: z.string().min(2).max(80).optional(),
@@ -124,4 +129,32 @@ export const checkoutRecordSchema = z.object({
   status: z.enum(['SUCCESS', 'FAILED']).optional().default('SUCCESS'),
   customerRef: z.string().trim().max(80).optional(),
   timestamp: z.string().datetime().optional(),
+});
+
+export const createCheckoutOrderSchema = z.object({
+  productName: z.string().trim().min(2).max(140),
+  price: z.coerce.number().positive().max(10_000_000),
+  costPrice: z.coerce.number().min(0).max(10_000_000).optional(),
+  channel: z.enum(PAYMENT_CHANNELS),
+  customerRef: z.string().trim().max(80).optional(),
+  simulatedOutcome: z.enum(['SUCCESS', 'FAILED']).optional().default('SUCCESS'),
+});
+
+export const startCheckoutPaymentSchema = z.object({
+  channel: z.enum(PAYMENT_CHANNELS).optional(),
+  simulatedOutcome: z.enum(['SUCCESS', 'FAILED']).optional(),
+});
+
+export const voiceQuerySchema = z.object({
+  question: z.string().trim().min(2).max(800),
+  conversationId: z.string().optional(),
+  preset: z.enum(['today', '7d', '30d', '90d', 'custom']).optional().default('30d'),
+  startDate: z.string().optional(),
+  endDate: z.string().optional(),
+  languageCode: z.string().trim().max(20).optional().default('en-IN'),
+});
+
+export const voiceTtsSchema = z.object({
+  text: z.string().trim().min(1).max(2000),
+  languageCode: z.string().trim().max(20).optional().default('en-IN'),
 });

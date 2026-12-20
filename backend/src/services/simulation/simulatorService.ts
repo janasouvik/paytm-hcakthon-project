@@ -1,5 +1,12 @@
 import { PaymentChannel, PAYMENT_CHANNELS } from '../../config/constants';
 import { getChannelAnalytics } from '../analytics/analyticsService';
+import {
+  applyPercentInr,
+  calcNetProceedsInr,
+  roundInr,
+  roundPercent,
+  sumInr,
+} from '../../utils/money';
 
 export interface ChannelMixInput {
   channel: PaymentChannel;
@@ -16,6 +23,7 @@ export interface ScenarioResult {
   overallSuccessRate: number;
   grossTransactionValue: number;
   estimatedProcessingCosts: number;
+  refundAmount: number;
   potentialNetProceeds: number;
   effectiveBlendedMdrPct: number;
   channelBreakdown: Array<{
@@ -32,13 +40,14 @@ export interface ScenarioResult {
 }
 
 function round2(n: number): number {
-  return Math.round((n + Number.EPSILON) * 100) / 100;
+  return roundInr(n);
 }
 
 export function computeScenario(
   totalVolume: number,
   atv: number,
-  mix: ChannelMixInput[]
+  mix: ChannelMixInput[],
+  refundRatePct = 0
 ): ScenarioResult {
   const sumShare = mix.reduce((s, m) => s + m.sharePercent, 0) || 100;
 
@@ -46,33 +55,35 @@ export function computeScenario(
     const normalizedShare = (m.sharePercent / sumShare) * 100;
     const attemptedCount = totalVolume * (normalizedShare / 100);
     const successfulCount = attemptedCount * (m.successRatePercent / 100);
-    const grossValue = successfulCount * atv;
-    const mdrCost = grossValue * (m.assumedMdrPercent / 100);
-    const netProceeds = grossValue - mdrCost;
+    const grossValue = round2(successfulCount * atv);
+    const mdrCost = applyPercentInr(grossValue, m.assumedMdrPercent);
+    const channelRefund = applyPercentInr(grossValue, refundRatePct);
+    const netProceeds = calcNetProceedsInr(grossValue, channelRefund, mdrCost);
 
     return {
       channel: m.channel,
       sharePercent: round2(normalizedShare),
       attemptedCount: Math.round(attemptedCount),
       successfulCount: Math.round(successfulCount),
-      grossValue: round2(grossValue),
-      mdrCost: round2(mdrCost),
-      netProceeds: round2(netProceeds),
+      grossValue,
+      mdrCost,
+      netProceeds,
       assumedMdrPercent: m.assumedMdrPercent,
       successRatePercent: m.successRatePercent,
     };
   });
 
   const projectedSuccessfulTransactions = breakdown.reduce((s, b) => s + b.successfulCount, 0);
-  const grossTransactionValue = round2(breakdown.reduce((s, b) => s + b.grossValue, 0));
-  const estimatedProcessingCosts = round2(breakdown.reduce((s, b) => s + b.mdrCost, 0));
-  const potentialNetProceeds = round2(breakdown.reduce((s, b) => s + b.netProceeds, 0));
-  const overallSuccessRate =
-    totalVolume > 0 ? round2((projectedSuccessfulTransactions / totalVolume) * 100) : 0;
-  const effectiveBlendedMdrPct =
-    grossTransactionValue > 0
-      ? round2((estimatedProcessingCosts / grossTransactionValue) * 100)
-      : 0;
+  const grossTransactionValue = sumInr(breakdown.map((b) => b.grossValue));
+  const estimatedProcessingCosts = sumInr(breakdown.map((b) => b.mdrCost));
+  const refundAmount = applyPercentInr(grossTransactionValue, refundRatePct);
+  const potentialNetProceeds = calcNetProceedsInr(
+    grossTransactionValue,
+    refundAmount,
+    estimatedProcessingCosts
+  );
+  const overallSuccessRate = roundPercent(projectedSuccessfulTransactions, totalVolume);
+  const effectiveBlendedMdrPct = roundPercent(estimatedProcessingCosts, grossTransactionValue);
 
   return {
     totalAttemptedVolume: Math.round(totalVolume),
@@ -82,6 +93,7 @@ export function computeScenario(
     overallSuccessRate,
     grossTransactionValue,
     estimatedProcessingCosts,
+    refundAmount,
     potentialNetProceeds,
     effectiveBlendedMdrPct,
     channelBreakdown: breakdown,
@@ -103,6 +115,10 @@ export async function getSimulatorBaseline(
     settledCount > 0
       ? analytics.totals.grossTransactionValue / settledCount
       : 2500;
+  const refundRatePct =
+    analytics.totals.grossTransactionValue > 0
+      ? roundPercent(analytics.totals.refundAmount, analytics.totals.grossTransactionValue)
+      : 0;
 
   const mix: ChannelMixInput[] = PAYMENT_CHANNELS.map((ch) => {
     const c = analytics.channels.find((item) => item.channel === ch)!;
@@ -115,9 +131,10 @@ export async function getSimulatorBaseline(
     };
   });
 
-  const currentScenario = computeScenario(totalVol, atv, mix);
+  const currentScenario = computeScenario(totalVol, atv, mix, refundRatePct);
   return {
     period: analytics.period,
+    refundRatePct,
     currentScenario,
     initialMix: mix,
   };
@@ -145,7 +162,12 @@ export async function runWhatIfSimulation(
   const proposedAtv =
     input.averageTransactionValue ?? baseline.currentScenario.averageTransactionValue;
 
-  const proposedScenario = computeScenario(proposedVolume, proposedAtv, input.channelMix);
+  const proposedScenario = computeScenario(
+    proposedVolume,
+    proposedAtv,
+    input.channelMix,
+    baseline.refundRatePct
+  );
 
   const delta = {
     successfulTransactionsDelta:

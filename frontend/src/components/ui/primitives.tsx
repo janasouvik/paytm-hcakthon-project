@@ -222,7 +222,8 @@ export const Modal: React.FC<{
   onClose: () => void;
   title: string;
   children: React.ReactNode;
-}> = ({ open, onClose, title, children }) => {
+  className?: string;
+}> = ({ open, onClose, title, children, className }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressedOutsideRef = useRef(false);
   const titleId = useId();
@@ -262,7 +263,10 @@ export const Modal: React.FC<{
         }
       }}
       {...({ closedby: 'any' } as Record<string, string>)}
-      className="m-auto w-full max-w-lg rounded-[22px] border border-[#E5EDF3] bg-white p-6 text-[#172B4D] shadow-elevated"
+      className={cn(
+        'm-auto w-full max-w-lg rounded-[22px] border border-[#E5EDF3] bg-white p-6 text-[#172B4D] shadow-elevated',
+        className
+      )}
     >
       <div className="mb-4 flex items-center justify-between gap-3">
         <h1 id={titleId} className="text-base font-semibold text-[#002970]">

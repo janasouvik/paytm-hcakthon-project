@@ -21,6 +21,7 @@ import {
 import { aiApi, analyticsApi, authApi } from '../services/api';
 import { useAppStore } from '../store/useAppStore';
 import { TransactionItem } from '../types';
+import type { DashboardData } from '../types';
 import {
   channelLabel,
   formatCompactInr,
@@ -251,7 +252,7 @@ export const DashboardPage: React.FC = () => {
             Merchant payment intelligence and business growth.
           </p>
           <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-[42px] sm:leading-[1.12]">
-            Welcome Back, Merchant!
+            Welcome Back, {merchant?.businessName || 'Merchant'}!
           </h1>
           <p className="max-w-xl text-sm leading-relaxed text-white/85">
             Track your payment performance, discover revenue opportunities and grow your business
@@ -335,14 +336,23 @@ export const DashboardPage: React.FC = () => {
                   width={68}
                 />
                 <Tooltip
-                  formatter={(value: number) => [formatInr(value), 'Settled Volume']}
-                  labelFormatter={(label) => formatShortDate(String(label))}
                   cursor={{ fill: '#F2FAFD' }}
-                  contentStyle={{
-                    borderRadius: 14,
-                    border: '1px solid #E5EDF3',
-                    fontSize: 12,
-                    boxShadow: '0 8px 24px rgba(0, 41, 112, 0.08)',
+                  content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const point = payload[0].payload as DashboardData['trends'][number];
+                    return (
+                      <div className="rounded-[14px] border border-[#E5EDF3] bg-white px-3 py-2 text-xs shadow-elevated">
+                        <p className="font-semibold text-[#002970]">
+                          {formatShortDate(point.date)}
+                        </p>
+                        <p className="mt-1 tabular-nums text-[#172B4D]">
+                          Volume: <strong>{formatInr(point.grossValue)}</strong>
+                        </p>
+                        <p className="tabular-nums text-[#718096]">
+                          Transactions: {point.successCount}/{point.totalCount} settled ({point.successRate}% SR)
+                        </p>
+                      </div>
+                    );
                   }}
                 />
                 <Bar dataKey="grossValue" radius={[6, 6, 0, 0]}>

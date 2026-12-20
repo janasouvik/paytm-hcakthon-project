@@ -60,6 +60,11 @@ export interface ChannelMetric {
   averageTransactionValue: number;
   avgLatencyMs: number;
   topFailureReason: string | null;
+  topFailureReasons?: Array<{
+    reason: string;
+    count: number;
+    failedValueInr: number;
+  }>;
 }
 
 export interface TransactionItem {
@@ -158,8 +163,78 @@ export interface StructuredRecommendation {
   priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
   approvalRequired: boolean;
   uncertaintyNotes: string;
-  status?: string;
+  status?:
+    | 'OPEN'
+    | 'REVIEWED'
+    | 'ACCEPTED'
+    | 'REJECTED'
+    | 'COMPLETED'
+    | 'CONVERTED'
+    | 'DISMISSED';
+  reviewNotes?: string;
+  reviewedAt?: string;
   source?: string;
+}
+
+export type ReportType = 'performance' | 'channels' | 'failures' | 'mdr' | 'growth';
+
+export interface ReportsBundle {
+  period: DashboardData['period'];
+  mdrDisclaimer: string;
+  performance: {
+    kpis: DashboardData['kpis'];
+    dailyTrends: DashboardData['trends'];
+  };
+  channels: {
+    rows: ChannelMetric[];
+  };
+  failures: {
+    summary: {
+      totalAlerts: number;
+      criticalCount: number;
+      highCount: number;
+      mediumCount: number;
+      attemptedFailedValueInr: number;
+      peakFailureHoursUtc: Array<{ hourUtc: number; failedCount: number; failedValueInr: number }>;
+    };
+    breakdown: Array<{
+      channel: string;
+      failureReason: string;
+      count: number;
+      shareOfFailuresPct: number;
+      failedValueInr: number;
+      avgLatencyMs: number;
+      lastOccurredAt: string | null;
+    }>;
+    alerts: LeakageAlert[];
+    factVsCauseNote: string;
+  };
+  mdr: {
+    blendedMdrPct: number;
+    totalEstimatedMdrInr: number;
+    totalGrossInr: number;
+    totalRefundsInr: number;
+    totalNetProceedsInr: number;
+    rows: Array<{
+      channel: PaymentChannel;
+      displayName: string;
+      successfulTransactions: number;
+      grossTransactionValue: number;
+      assumedMdrPercent: number;
+      estimatedMdrCost: number;
+      refundAmount: number;
+      netProceeds: number;
+      costSharePct: number;
+    }>;
+  };
+  growth: {
+    recommendationsCount: number;
+    openCount: number;
+    acceptedOrCompletedCount: number;
+    actionsCount: number;
+    recommendations: StructuredRecommendation[];
+    actions: GrowthActionItem[];
+  };
 }
 
 export interface GrowthActionItem {
@@ -249,4 +324,48 @@ export interface CheckoutAnalysisResult {
   providerUsed: string;
   options: CheckoutChannelOption[];
   mdrDisclaimer: string;
+}
+
+export type CheckoutOrderStatus =
+  | 'CREATED'
+  | 'PROCESSING'
+  | 'SUCCESS'
+  | 'FAILED'
+  | 'CANCELLED';
+
+export interface CheckoutAttempt {
+  attemptId: string;
+  channel: PaymentChannel;
+  status: 'PROCESSING' | 'SUCCESS' | 'FAILED';
+  failureReason?: string;
+  startedAt: string;
+  completedAt?: string;
+}
+
+export interface CheckoutOrder {
+  _id: string;
+  orderId: string;
+  merchantBusinessName: string;
+  productName: string;
+  amount: number;
+  costPrice?: number;
+  customerRef: string;
+  channel: PaymentChannel;
+  mdrRateApplied: number;
+  estimatedMdrAmount: number;
+  netAmount: number;
+  settlementDays: number;
+  status: CheckoutOrderStatus;
+  simulatedOutcome: 'SUCCESS' | 'FAILED';
+  activeAttemptId?: string;
+  attemptCount: number;
+  processingStartedAt?: string;
+  processingCompleteAt?: string;
+  failureReason?: string;
+  transactionId?: string;
+  transactionRecordId?: string;
+  completedAt?: string;
+  attempts: CheckoutAttempt[];
+  createdAt: string;
+  updatedAt: string;
 }

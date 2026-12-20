@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { Campaign } from '../../models/Campaign';
 import { GrowthAction, GrowthActionStatus } from '../../models/GrowthAction';
 import { ImpactRecord } from '../../models/ImpactRecord';
-import { Recommendation } from '../../models/Recommendation';
+import { Recommendation, RecommendationStatus } from '../../models/Recommendation';
 import { AppError } from '../../utils/AppError';
 import { getDashboardSummary } from '../analytics/analyticsService';
 import {
@@ -52,6 +52,33 @@ export async function refreshRecommendations(merchantId: string, preset = '30d')
   );
 
   return created;
+}
+
+export async function updateRecommendationStatus(
+  merchantId: string,
+  recommendationId: string,
+  input: {
+    status: Exclude<RecommendationStatus, 'CONVERTED'>;
+    notes?: string;
+  }
+) {
+  const rec = await Recommendation.findOne({
+    _id: recommendationId,
+    merchantId: new Types.ObjectId(merchantId),
+  });
+
+  if (!rec) {
+    throw new AppError('Recommendation not found', 404, 'NOT_FOUND');
+  }
+
+  rec.status = input.status;
+  if (input.notes !== undefined) {
+    rec.reviewNotes = input.notes;
+  }
+  rec.reviewedAt = new Date();
+  await rec.save();
+
+  return rec;
 }
 
 export async function listGrowthActions(merchantId: string, status?: string) {

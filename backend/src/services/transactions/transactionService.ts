@@ -6,6 +6,7 @@ import { Transaction } from '../../models/Transaction';
 import { csvRowSchema } from '../../validators/schemas';
 import { AppError } from '../../utils/AppError';
 import { resolveDateRange } from '../../utils/dateRange';
+import { applyPercentInr, csvEscapeCell, roundInr } from '../../utils/money';
 
 export interface TransactionQueryParams {
   merchantId: string;
@@ -14,6 +15,10 @@ export interface TransactionQueryParams {
   channel?: string;
   status?: string;
   search?: string;
+  minAmount?: number;
+  maxAmount?: number;
+  sortBy?: string;
+  sortOrder?: string;
   preset?: string;
   startDate?: string;
   endDate?: string;
@@ -53,11 +58,16 @@ export async function normalizeFutureSimulatedTransactions(merchantId: string): 
   );
 }
 
-export async function listTransactions(params: TransactionQueryParams) {
-  await normalizeFutureSimulatedTransactions(params.merchantId);
+const ALLOWED_SORT_FIELDS = new Set([
+  'transactionId',
+  'customerRef',
+  'channel',
+  'amount',
+  'status',
+  'timestamp',
+]);
 
-  const page = Math.max(1, Number(params.page) || 1);
-  const limit = Math.min(100, Math.max(1, Number(params.limit) || 20));
+function buildTransactionFilter(params: TransactionQueryParams) {
   const range = resolveDateRange(params.preset || '90d', params.startDate, params.endDate);
 
   const filter: Record<string, unknown> = {
@@ -71,19 +81,57 @@ export async function listTransactions(params: TransactionQueryParams) {
   if (params.status && ['SUCCESS', 'FAILED', 'REFUNDED'].includes(params.status)) {
     filter.status = params.status;
   }
+
+  const minAmt =
+    params.minAmount !== undefined && Number.isFinite(params.minAmount) ? params.minAmount : undefined;
+  const maxAmt =
+    params.maxAmount !== undefined && Number.isFinite(params.maxAmount) ? params.maxAmount : undefined;
+  if (minAmt !== undefined || maxAmt !== undefined) {
+    const amountRange: Record<string, number> = {};
+    if (minAmt !== undefined) amountRange.$gte = minAmt;
+    if (maxAmt !== undefined) amountRange.$lte = maxAmt;
+    filter.amount = amountRange;
+  }
+
   if (params.search && params.search.trim()) {
-    const rx = new RegExp(params.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [
+    const trimmed = params.search.trim();
+    const rx = new RegExp(trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const matchedChannels = PAYMENT_CHANNELS.filter(
+      (ch) => rx.test(ch) || rx.test(CHANNEL_META[ch].displayName)
+    );
+    const orClauses: Array<Record<string, unknown>> = [
       { transactionId: rx },
       { customerRef: rx },
       { failureReason: rx },
+      { deviceOrGateway: rx },
       { productName: rx },
     ];
+    if (matchedChannels.length > 0) {
+      orClauses.push({ channel: { $in: matchedChannels } });
+    }
+    filter.$or = orClauses;
   }
+
+  return { filter, range };
+}
+
+function resolveSort(sortBy?: string, sortOrder?: string): Record<string, 1 | -1> {
+  const field = sortBy && ALLOWED_SORT_FIELDS.has(sortBy) ? sortBy : 'timestamp';
+  const dir: 1 | -1 = sortOrder === 'asc' ? 1 : -1;
+  return field === 'timestamp' ? { timestamp: dir, createdAt: dir } : { [field]: dir, timestamp: -1 };
+}
+
+export async function listTransactions(params: TransactionQueryParams) {
+  await normalizeFutureSimulatedTransactions(params.merchantId);
+
+  const page = Math.max(1, Number(params.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(params.limit) || 20));
+  const { filter, range } = buildTransactionFilter(params);
+  const sort = resolveSort(params.sortBy, params.sortOrder);
 
   const [items, total] = await Promise.all([
     Transaction.find(filter)
-      .sort({ timestamp: -1, createdAt: -1 })
+      .sort(sort)
       .skip((page - 1) * limit)
       .limit(limit)
       .lean(),
@@ -97,6 +145,7 @@ export async function listTransactions(params: TransactionQueryParams) {
       limit,
       total,
       totalPages: Math.max(1, Math.ceil(total / limit)),
+      preset: range.preset,
     },
   };
 }
@@ -246,12 +295,12 @@ export async function commitCsvBuffer(
       merchant.mdrRates?.[channel] ?? CHANNEL_META[channel].defaultAssumedMdrPercent;
     const isSuccess = parsed.data.status === 'SUCCESS';
     const isRefunded = parsed.data.status === 'REFUNDED';
-    const mdrAmount = isSuccess ? Number(((parsed.data.amount * mdrRate) / 100).toFixed(2)) : 0;
-    const refundAmt = isRefunded ? parsed.data.refundAmount || parsed.data.amount : 0;
+    const mdrAmount = isSuccess ? applyPercentInr(parsed.data.amount, mdrRate) : 0;
+    const refundAmt = isRefunded ? roundInr(parsed.data.refundAmount || parsed.data.amount) : 0;
     const netAmount = isSuccess
-      ? Number((parsed.data.amount - mdrAmount).toFixed(2))
+      ? roundInr(parsed.data.amount - mdrAmount)
       : isRefunded
-        ? Number((parsed.data.amount - refundAmt).toFixed(2))
+        ? roundInr(Math.max(0, parsed.data.amount - refundAmt))
         : 0;
 
     validDocs.push({
@@ -308,34 +357,60 @@ export async function commitCsvBuffer(
   };
 }
 
-export async function exportTransactionsCsv(merchantId: string, preset?: string) {
-  const range = resolveDateRange(preset || '90d');
-  const rows = await Transaction.find({
-    merchantId: new Types.ObjectId(merchantId),
-    timestamp: { $gte: range.startDate, $lte: range.endDate },
-  })
-    .sort({ timestamp: -1 })
-    .limit(5000)
+export async function exportTransactionsCsv(
+  merchantIdOrParams: string | TransactionQueryParams,
+  preset?: string
+) {
+  const params: TransactionQueryParams =
+    typeof merchantIdOrParams === 'string'
+      ? { merchantId: merchantIdOrParams, preset: preset || '90d' }
+      : merchantIdOrParams;
+
+  const { filter } = buildTransactionFilter(params);
+  const sort = resolveSort(params.sortBy, params.sortOrder);
+
+  const rows = await Transaction.find(filter)
+    .sort(sort)
+    .limit(50_000)
     .lean();
 
-  const header =
-    'transactionId,timestamp,channel,amount,status,failureReason,customerRef,mdrRateApplied,estimatedMdrAmount,netAmount\n';
+  const header = [
+    'transactionId',
+    'timestamp',
+    'channel',
+    'amount',
+    'status',
+    'failureReason',
+    'customerRef',
+    'deviceOrGateway',
+    'latencyMs',
+    'refundAmount',
+    'mdrRateApplied',
+    'estimatedMdrAmount',
+    'netAmount',
+    'isSimulated',
+  ].join(',');
+
   const lines = rows.map((r) =>
     [
-      r.transactionId,
-      new Date(r.timestamp).toISOString(),
-      r.channel,
-      r.amount,
-      r.status,
-      `"${(r.failureReason || '').replace(/"/g, '""')}"`,
-      r.customerRef,
-      r.mdrRateApplied,
-      r.estimatedMdrAmount,
-      r.netAmount,
+      csvEscapeCell(r.transactionId),
+      csvEscapeCell(new Date(r.timestamp).toISOString()),
+      csvEscapeCell(r.channel),
+      csvEscapeCell(r.amount),
+      csvEscapeCell(r.status),
+      csvEscapeCell(r.failureReason || ''),
+      csvEscapeCell(r.customerRef),
+      csvEscapeCell(r.deviceOrGateway || ''),
+      csvEscapeCell(r.latencyMs ?? 0),
+      csvEscapeCell(r.refundAmount ?? 0),
+      csvEscapeCell(r.mdrRateApplied ?? 0),
+      csvEscapeCell(r.estimatedMdrAmount ?? 0),
+      csvEscapeCell(r.netAmount ?? 0),
+      csvEscapeCell(Boolean(r.isSimulated)),
     ].join(',')
   );
 
-  return header + lines.join('\n');
+  return [header, ...lines].join('\n');
 }
 
 /**

@@ -1,11 +1,14 @@
 import { Request, Response } from 'express';
 import { Types } from 'mongoose';
 import { MDR_ASSUMPTION_DISCLAIMER, PAYMENT_CHANNELS } from '../config/constants';
+import { GrowthAction } from '../models/GrowthAction';
+import { ImpactRecord } from '../models/ImpactRecord';
 import { Merchant } from '../models/Merchant';
 import { PaymentChannelConfig } from '../models/PaymentChannelConfig';
+import { Recommendation } from '../models/Recommendation';
 import { Transaction } from '../models/Transaction';
 import { User } from '../models/User';
-import { seedAllDemoData } from '../seed/seedService';
+import { populateMerchantSampleData, seedAllDemoData } from '../seed/seedService';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
 import { updateSettingsSchema } from '../validators/schemas';
@@ -112,15 +115,26 @@ export const updateSettings = asyncHandler(async (req: Request, res: Response) =
   });
 });
 
-export const resetDemoData = asyncHandler(async (_req: Request, res: Response) => {
-  const { demoMerchant } = await seedAllDemoData(true);
-  const txCount = await Transaction.countDocuments({ merchantId: demoMerchant._id });
+export const resetDemoData = asyncHandler(async (req: Request, res: Response) => {
+  await seedAllDemoData(false);
+  const merchantId = new Types.ObjectId(req.user!.merchantId);
+
+  // Preserve real uploaded CSV transactions (isSimulated: false) and reset only synthetic demo records
+  await Promise.all([
+    Transaction.deleteMany({ merchantId, isSimulated: true }),
+    Recommendation.deleteMany({ merchantId }),
+    GrowthAction.deleteMany({ merchantId, isSimulated: true }),
+    ImpactRecord.deleteMany({ merchantId, isSimulated: true }),
+  ]);
+
+  const txCount = await populateMerchantSampleData(merchantId);
 
   res.json({
     success: true,
     data: {
-      message: 'Demo dataset has been reset to clean Aarav Electronics baseline.',
-      merchantId: demoMerchant._id,
+      message:
+        'Synthetic demo dataset reset cleanly (any real imported CSV transactions were preserved).',
+      merchantId,
       transactionsSeeded: txCount,
     },
   });

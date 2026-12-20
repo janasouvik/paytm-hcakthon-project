@@ -4,11 +4,24 @@ import { AIConversation } from '../models/AIConversation';
 import { Recommendation } from '../models/Recommendation';
 import { runGroundedAiAdvisor } from '../services/ai/llmProvider';
 import {
+  getVoiceCapabilities,
+  runVoiceAssistantQuery,
+  synthesizeSpeechWithSarvam,
+  transcribeSpeechWithSarvam,
+} from '../services/ai/voiceService';
+import {
   listRecommendations,
   refreshRecommendations,
+  updateRecommendationStatus,
 } from '../services/recommendations/recommendationService';
+import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
-import { aiAskSchema } from '../validators/schemas';
+import {
+  aiAskSchema,
+  updateRecommendationStatusSchema,
+  voiceQuerySchema,
+  voiceTtsSchema,
+} from '../validators/schemas';
 
 export const getConversations = asyncHandler(async (req: Request, res: Response) => {
   const conversations = await AIConversation.find({
@@ -108,4 +121,53 @@ export const postRefreshRecommendations = asyncHandler(async (req: Request, res:
   const preset = (req.body?.preset as string) || '30d';
   const recs = await refreshRecommendations(req.user!.merchantId, preset);
   res.json({ success: true, data: recs });
+});
+
+export const patchRecommendationStatus = asyncHandler(async (req: Request, res: Response) => {
+  const input = updateRecommendationStatusSchema.parse(req.body);
+  const rec = await updateRecommendationStatus(
+    req.user!.merchantId,
+    String(req.params.id),
+    input
+  );
+  res.json({ success: true, data: rec });
+});
+
+export const getVoiceStatus = asyncHandler(async (_req: Request, res: Response) => {
+  res.json({ success: true, data: getVoiceCapabilities() });
+});
+
+export const postVoiceStt = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.file) {
+    throw new AppError('Audio file is required for transcription.', 400, 'AUDIO_REQUIRED');
+  }
+  const lang = typeof req.body?.languageCode === 'string' ? req.body.languageCode : 'unknown';
+  const result = await transcribeSpeechWithSarvam(
+    req.file.buffer,
+    req.file.mimetype,
+    req.file.originalname,
+    lang
+  );
+  res.json({ success: true, data: result });
+});
+
+export const postVoiceQuery = asyncHandler(async (req: Request, res: Response) => {
+  const input = voiceQuerySchema.parse(req.body);
+  const data = await runVoiceAssistantQuery({
+    merchantId: req.user!.merchantId,
+    userId: req.user!.userId,
+    question: input.question,
+    conversationId: input.conversationId,
+    preset: input.preset,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    languageCode: input.languageCode,
+  });
+  res.json({ success: true, data });
+});
+
+export const postVoiceTts = asyncHandler(async (req: Request, res: Response) => {
+  const input = voiceTtsSchema.parse(req.body);
+  const data = await synthesizeSpeechWithSarvam(input.text, input.languageCode);
+  res.json({ success: true, data });
 });

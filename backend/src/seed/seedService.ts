@@ -291,17 +291,30 @@ export async function seedAllDemoData(forceReset = false) {
   }
 
   if (forceReset) {
-    await Promise.all([
-      Transaction.deleteMany({}),
-      Recommendation.deleteMany({}),
-      GrowthAction.deleteMany({}),
-      ImpactRecord.deleteMany({}),
-      Campaign.deleteMany({}),
-      AIConversation.deleteMany({}),
-      PaymentChannelConfig.deleteMany({}),
-      User.deleteMany({}),
-      Merchant.deleteMany({}),
-    ]);
+    // Only reset seeded demo/benchmark merchants so real Clerk user data is never deleted
+    const seededEmails = MERCHANT_SPECS.map((s) => s.email);
+    const seededUsers = await User.find({
+      email: { $in: seededEmails },
+      $or: [{ clerkUserId: { $exists: false } }, { clerkUserId: null }, { clerkUserId: '' }],
+    })
+      .select('_id merchantId')
+      .lean();
+    const seededMerchantIds = seededUsers.map((u) => u.merchantId);
+    const seededUserIds = seededUsers.map((u) => u._id);
+
+    if (seededMerchantIds.length > 0) {
+      await Promise.all([
+        Transaction.deleteMany({ merchantId: { $in: seededMerchantIds }, isSimulated: true }),
+        Recommendation.deleteMany({ merchantId: { $in: seededMerchantIds } }),
+        GrowthAction.deleteMany({ merchantId: { $in: seededMerchantIds } }),
+        ImpactRecord.deleteMany({ merchantId: { $in: seededMerchantIds } }),
+        Campaign.deleteMany({ merchantId: { $in: seededMerchantIds } }),
+        AIConversation.deleteMany({ merchantId: { $in: seededMerchantIds } }),
+        PaymentChannelConfig.deleteMany({ merchantId: { $in: seededMerchantIds } }),
+        User.deleteMany({ _id: { $in: seededUserIds } }),
+        Merchant.deleteMany({ _id: { $in: seededMerchantIds } }),
+      ]);
+    }
   }
 
   const rng = createRng(20261215);

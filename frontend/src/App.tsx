@@ -19,8 +19,11 @@ import { MerchantSegmentationPage } from './pages/MerchantSegmentationPage';
 import { ImpactTrackerPage } from './pages/ImpactTrackerPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { DataUploadPage } from './pages/DataUploadPage';
+import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SmartCheckoutPage } from './pages/SmartCheckoutPage';
+import { CheckoutPaymentPage } from './pages/CheckoutPaymentPage';
+import { CheckoutResultPage } from './pages/CheckoutResultPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -100,6 +103,8 @@ const ROUTE_DOC_TITLES: Record<string, string> = {
   '/dashboard': 'Merchant Overview | pocket',
   '/payments': 'Payment Intelligence | pocket',
   '/transactions': 'Transaction History | pocket',
+  '/checkout/payment': 'Customer Checkout | pocket',
+  '/checkout/result': 'Payment Result | pocket',
   '/checkout': 'Smart Checkout | pocket',
   '/advisor': 'AI Growth Advisor | pocket',
   '/leakage': 'Revenue Leakage | pocket',
@@ -108,6 +113,7 @@ const ROUTE_DOC_TITLES: Record<string, string> = {
   '/merchants': 'Merchant Segments | pocket',
   '/impact': 'Impact Tracker | pocket',
   '/upload': 'Data Upload | pocket',
+  '/reports': 'Financial Reports | pocket',
   '/settings': 'Settings | pocket',
 };
 
@@ -153,7 +159,10 @@ export function App() {
             <Route path="/impact" element={<ImpactTrackerPage />} />
             <Route path="/transactions" element={<TransactionsPage />} />
             <Route path="/checkout" element={<SmartCheckoutPage />} />
+            <Route path="/checkout/payment/:orderId" element={<CheckoutPaymentPage />} />
+            <Route path="/checkout/result/:orderId" element={<CheckoutResultPage />} />
             <Route path="/upload" element={<DataUploadPage />} />
+            <Route path="/reports" element={<ReportsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>
 

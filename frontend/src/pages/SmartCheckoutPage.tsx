@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
   Bot,
   CalendarClock,
-  CheckCircle2,
   IndianRupee,
   Package,
   Receipt,
@@ -14,11 +13,10 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { transactionsApi } from '../services/api';
-import { CheckoutAnalysisResult, CheckoutChannelOption, TransactionItem } from '../types';
+import { CheckoutAnalysisResult, CheckoutChannelOption } from '../types';
 import { channelLabel, cn, formatDateTime, formatInr, formatPercent } from '../utils/format';
 import { ErrorState, PageHeading } from '../components/shared/StateFeedback';
-import { useToast } from '../components/shared/Toast';
-import { Badge, Button, Card, CardHeader, Input, StatusIndicator } from '../components/ui/primitives';
+import { Badge, Button, Card, CardHeader, Input } from '../components/ui/primitives';
 
 const QUICK_SAMPLES = [
   { productName: 'Sony 43-inch 4K Smart TV', price: '42990', costPrice: '36500' },
@@ -28,8 +26,6 @@ const QUICK_SAMPLES = [
 
 export const SmartCheckoutPage: React.FC = () => {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const { notify } = useToast();
 
   const [productName, setProductName] = useState('');
   const [price, setPrice] = useState('');
@@ -40,14 +36,14 @@ export const SmartCheckoutPage: React.FC = () => {
   const [recordStatus, setRecordStatus] = useState<'SUCCESS' | 'FAILED'>('SUCCESS');
 
   const [analysis, setAnalysis] = useState<CheckoutAnalysisResult | null>(null);
-  const [recordedTx, setRecordedTx] = useState<TransactionItem | null>(null);
+  const [pendingChannel, setPendingChannel] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
-    if (analysis || recordedTx) return;
+    if (analysis) return;
     const timer = window.setInterval(() => setLiveNow(new Date()), 1000);
     return () => window.clearInterval(timer);
-  }, [analysis, recordedTx]);
+  }, [analysis]);
 
   const analyzeMutation = useMutation({
     mutationFn: (payload: {
@@ -59,34 +55,27 @@ export const SmartCheckoutPage: React.FC = () => {
     }) => transactionsApi.analyzeCheckout(payload),
     onSuccess: (data) => {
       setAnalysis(data);
-      setRecordedTx(null);
     },
   });
 
-  const recordMutation = useMutation({
-    mutationFn: (opt: CheckoutChannelOption) =>
-      transactionsApi.recordCheckout({
+  const createOrderMutation = useMutation({
+    mutationFn: (opt: CheckoutChannelOption) => {
+      setPendingChannel(opt.channel);
+      return transactionsApi.createCheckoutOrder({
         productName: analysis!.productName,
         price: analysis!.price,
         costPrice: analysis!.costPrice ?? undefined,
         channel: opt.channel,
-        status: recordStatus,
         customerRef: customerRef.trim() || undefined,
-        timestamp: analysis!.capturedAt,
-      }),
-    onSuccess: async (tx) => {
-      setRecordedTx(tx);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['transactions'], refetchType: 'all' }),
-        queryClient.invalidateQueries({ queryKey: ['dashboard'], refetchType: 'all' }),
-        queryClient.invalidateQueries({ queryKey: ['payments'], refetchType: 'all' }),
-        queryClient.invalidateQueries({ queryKey: ['dashboard-leakage-count'], refetchType: 'all' }),
-        queryClient.invalidateQueries({ queryKey: ['header-leakage-alerts'], refetchType: 'all' }),
-      ]);
-      notify(
-        `Saved ${channelLabel(tx.channel)} transaction (${tx.transactionId}) to history.`,
-        'success'
-      );
+        simulatedOutcome: recordStatus,
+      });
+    },
+    onSuccess: (order) => {
+      setPendingChannel(null);
+      navigate(`/checkout/payment/${order.orderId}`);
+    },
+    onError: () => {
+      setPendingChannel(null);
     },
   });
 
@@ -123,26 +112,13 @@ export const SmartCheckoutPage: React.FC = () => {
     });
   };
 
-  const handleReset = () => {
-    setProductName('');
-    setPrice('');
-    setCostPrice('');
-    setCustomerRef('');
-    setCapturedIso(null);
-    setAnalysis(null);
-    setRecordedTx(null);
-    setRecordStatus('SUCCESS');
-    setFormError('');
-    setLiveNow(new Date());
-  };
-
   const displayTimestamp = capturedIso || liveNow.toISOString();
 
   return (
     <div className="space-y-6">
       <PageHeading
         title="Smart Checkout & AI Margin Advisor"
-        subtitle="Enter the product and selling price—system date & time are captured automatically, AI evaluates profit margins across every payment rail, and your chosen method saves straight to Transaction History."
+        subtitle="Enter the product and selling price—system date & time are captured automatically, AI evaluates profit margins across every payment rail, and your selected rail launches the customer payment gateway."
         breadcrumbs={[
           { label: 'Dashboard', to: '/dashboard' },
           { label: 'Transactions', to: '/transactions' },
@@ -157,7 +133,7 @@ export const SmartCheckoutPage: React.FC = () => {
       />
 
       {/* Step 1: Product & Price Form */}
-      {!analysis && !recordedTx && (
+      {!analysis && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Card className="rounded-[24px] lg:col-span-7">
             <CardHeader
@@ -348,7 +324,7 @@ export const SmartCheckoutPage: React.FC = () => {
       )}
 
       {/* Step 2: AI Margin Analysis & Channel Selection */}
-      {analysis && !recordedTx && (
+      {analysis && (
         <div className="space-y-5">
           {/* Summary Bar */}
           <Card className="rounded-[22px] p-5">
@@ -399,7 +375,7 @@ export const SmartCheckoutPage: React.FC = () => {
                   variant="secondary"
                   size="sm"
                   onClick={() => setAnalysis(null)}
-                  disabled={recordMutation.isPending}
+                  disabled={createOrderMutation.isPending}
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   Edit Sale
@@ -443,12 +419,12 @@ export const SmartCheckoutPage: React.FC = () => {
             </div>
           </Card>
 
-          {recordMutation.isError && (
+          {createOrderMutation.isError && (
             <ErrorState
               message={
-                recordMutation.error instanceof Error
-                  ? recordMutation.error.message
-                  : 'Unable to save transaction to history.'
+                createOrderMutation.error instanceof Error
+                  ? createOrderMutation.error.message
+                  : 'Unable to launch customer checkout gateway.'
               }
             />
           )}
@@ -457,14 +433,14 @@ export const SmartCheckoutPage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-white">
-                Step 2 · Choose Customer Payment Method to Store Transaction
+                Step 2 · Choose Recommended Payment Method
               </h3>
               <p className="text-xs text-white/80">
-                Ranked by profit margin retained after MDR. Click a payment method to record it in Transaction History.
+                Ranked by profit margin retained after MDR. Selecting a method opens the customer payment gateway page.
               </p>
             </div>
             <div className="flex items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3 py-1.5 text-xs text-white">
-              <span>Outcome:</span>
+              <span>Simulation:</span>
               <button
                 type="button"
                 onClick={() => setRecordStatus('SUCCESS')}
@@ -588,13 +564,13 @@ export const SmartCheckoutPage: React.FC = () => {
                     variant={isBest ? 'primary' : 'accent'}
                     size="md"
                     className="mt-4 w-full"
-                    disabled={recordMutation.isPending}
-                    onClick={() => recordMutation.mutate(opt)}
+                    disabled={createOrderMutation.isPending}
+                    onClick={() => createOrderMutation.mutate(opt)}
                   >
                     <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
-                    {recordMutation.isPending
-                      ? 'Saving...'
-                      : `Choose ${channelLabel(opt.channel)} & Save`}
+                    {createOrderMutation.isPending && pendingChannel === opt.channel
+                      ? 'Opening Checkout Gateway...'
+                      : `Proceed to Pay via ${channelLabel(opt.channel)}`}
                   </Button>
                 </Card>
               );
@@ -605,66 +581,6 @@ export const SmartCheckoutPage: React.FC = () => {
             {analysis.uncertaintyNote} · {analysis.mdrDisclaimer}
           </p>
         </div>
-      )}
-
-      {/* Step 3: Stored Transaction Confirmation */}
-      {recordedTx && (
-        <Card className="mx-auto max-w-2xl rounded-[24px] p-6">
-          <div className="flex items-start gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E8F5EF] text-[#16845B]">
-              <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#16845B]">
-                Transaction Stored in History
-              </p>
-              <h2 className="mt-0.5 text-xl font-semibold text-[#002970]">
-                {recordedTx.productName || analysis?.productName}
-              </h2>
-              <p className="mt-1 text-xs text-[#718096]">
-                Saved to your merchant ledger and immediately reflected in Transactions, Dashboard KPIs, and Payment Intelligence.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-5 divide-y divide-[#E5EDF3] rounded-[18px] border border-[#E5EDF3] bg-[#F2FAFD] px-4 text-xs">
-            {[
-              ['Transaction ID', recordedTx.transactionId],
-              ['Date & Time', formatDateTime(recordedTx.timestamp)],
-              ['Payment Method', channelLabel(recordedTx.channel)],
-              ['Selling Price', formatInr(recordedTx.amount, 2)],
-              [
-                'MDR Applied',
-                `${recordedTx.mdrRateApplied}% (${formatInr(recordedTx.estimatedMdrAmount, 2)})`,
-              ],
-              ['Net Proceeds', formatInr(recordedTx.netAmount, 2)],
-              ['Customer Ref', recordedTx.customerRef],
-            ].map(([label, val]) => (
-              <div key={label} className="flex items-center justify-between py-2.5">
-                <span className="text-[#718096]">{label}</span>
-                <span className="font-semibold text-[#002970] tabular-nums">{val}</span>
-              </div>
-            ))}
-            <div className="flex items-center justify-between py-2.5">
-              <span className="text-[#718096]">Status</span>
-              {recordedTx.status === 'SUCCESS' ? (
-                <StatusIndicator status="Success" tone="success" />
-              ) : (
-                <StatusIndicator status="Failed" tone="error" />
-              )}
-            </div>
-          </div>
-
-          <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
-            <Button variant="secondary" onClick={handleReset}>
-              Record Another Sale
-            </Button>
-            <Button variant="primary" onClick={() => navigate('/transactions')}>
-              <Receipt className="h-4 w-4" aria-hidden="true" />
-              View in Transaction History
-            </Button>
-          </div>
-        </Card>
       )}
     </div>
   );

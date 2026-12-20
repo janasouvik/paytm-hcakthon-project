@@ -1,6 +1,15 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
 import { PAYMENT_CHANNELS, PaymentChannel } from '../config/constants';
 
+export type RecommendationStatus =
+  | 'OPEN'
+  | 'REVIEWED'
+  | 'ACCEPTED'
+  | 'REJECTED'
+  | 'COMPLETED'
+  | 'CONVERTED'
+  | 'DISMISSED';
+
 export interface IRecommendation extends Document {
   merchantId: Types.ObjectId;
   title: string;
@@ -19,7 +28,9 @@ export interface IRecommendation extends Document {
   priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
   approvalRequired: boolean;
   uncertaintyNotes: string;
-  status: 'OPEN' | 'CONVERTED' | 'DISMISSED';
+  status: RecommendationStatus;
+  reviewNotes?: string;
+  reviewedAt?: Date;
   source: 'AI_LLM' | 'DETERMINISTIC_ENGINE';
   createdAt: Date;
 }
@@ -43,7 +54,13 @@ const RecommendationSchema = new Schema<IRecommendation>(
     priority: { type: String, enum: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'], default: 'HIGH' },
     approvalRequired: { type: Boolean, default: true },
     uncertaintyNotes: { type: String, required: true },
-    status: { type: String, enum: ['OPEN', 'CONVERTED', 'DISMISSED'], default: 'OPEN' },
+    status: {
+      type: String,
+      enum: ['OPEN', 'REVIEWED', 'ACCEPTED', 'REJECTED', 'COMPLETED', 'CONVERTED', 'DISMISSED'],
+      default: 'OPEN',
+    },
+    reviewNotes: { type: String },
+    reviewedAt: { type: Date },
     source: {
       type: String,
       enum: ['AI_LLM', 'DETERMINISTIC_ENGINE'],

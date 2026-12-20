@@ -39,6 +39,12 @@ import {
   buildDeterministicAdvice,
 } from '../src/services/ai/deterministicAdvisor';
 import { computeCheckoutChannelMargins } from '../src/services/ai/checkoutAdvisorService';
+import {
+  applyPercentInr,
+  calcNetProceedsInr,
+  csvEscapeCell,
+  sumInr,
+} from '../src/utils/money';
 
 describe('VyaparIQ Resilience, Readiness, Security & Deterministic Math', () => {
   const app = createApp();
@@ -170,6 +176,7 @@ describe('VyaparIQ Resilience, Readiness, Security & Deterministic Math', () => 
           averageTransactionValue: 11458,
           avgLatencyMs: 920,
           topFailureReason: '3DS_TIMEOUT',
+          topFailureReasons: [{ reason: '3DS_TIMEOUT', count: 14, failedValueInr: 180000 }],
         },
       ],
       leakageAlerts: [
@@ -232,5 +239,46 @@ describe('VyaparIQ Resilience, Readiness, Security & Deterministic Math', () => 
       .post('/api/v1/transactions/checkout/record')
       .send({ productName: 'Smart TV', price: 42990, channel: 'QR' });
     expect(recordRes.status).toBe(401);
+
+    const orderRes = await request(app)
+      .post('/api/v1/transactions/checkout/orders')
+      .send({ productName: 'Smart TV', price: 42990, channel: 'QR' });
+    expect(orderRes.status).toBe(401);
+
+    const getOrderRes = await request(app).get('/api/v1/transactions/checkout/orders/ORD_TEST_1');
+    expect(getOrderRes.status).toBe(401);
+
+    const voiceCapRes = await request(app).get('/api/v1/ai/voice/capabilities');
+    expect(voiceCapRes.status).toBe(401);
+
+    const voiceQueryRes = await request(app)
+      .post('/api/v1/ai/voice/query')
+      .send({ question: 'What is my net proceeds?' });
+    expect(voiceQueryRes.status).toBe(401);
+  });
+
+  it('performs decimal-safe INR paise math, refund deductions, and safe CSV cell escaping', () => {
+    // Classic JS floating-point trap: 0.1 + 0.2 = 0.30000000000000004
+    expect(sumInr([0.1, 0.2, 19.99])).toBe(20.29);
+    expect(applyPercentInr(25000, 1.95)).toBe(487.5);
+    expect(calcNetProceedsInr(25000, 500, 487.5)).toBe(24012.5);
+
+    const scenario = computeScenario(
+      100,
+      1000,
+      [{ channel: 'UPI', sharePercent: 100, assumedMdrPercent: 0.15, successRatePercent: 95 }],
+      2
+    );
+    expect(scenario.refundAmount).toBeGreaterThan(0);
+    expect(scenario.potentialNetProceeds).toBe(
+      calcNetProceedsInr(
+        scenario.grossTransactionValue,
+        scenario.refundAmount,
+        scenario.estimatedProcessingCosts
+      )
+    );
+
+    expect(csvEscapeCell('TXN,001')).toBe('"TXN,001"');
+    expect(csvEscapeCell('=CMD()')).toBe("'=CMD()");
   });
 });

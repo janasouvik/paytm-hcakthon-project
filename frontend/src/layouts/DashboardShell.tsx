@@ -8,6 +8,7 @@ import {
   Bell,
   CheckSquare,
   ChevronDown,
+  FileText,
   Menu,
   Settings,
   Sliders,
@@ -21,6 +22,7 @@ import { cn, formatCompactInr } from '../utils/format';
 import { BrandMark } from '../components/shared/BrandMark';
 import { ErrorState } from '../components/shared/StateFeedback';
 import { PaytmMatrixBackground } from '../components/background/PaytmMatrixBackground';
+import { VyaparIQAssistant } from '../components/assistant/VyaparIQAssistant';
 
 const PRIMARY_NAV = [
   { to: '/dashboard', label: 'Dashboard' },
@@ -31,6 +33,7 @@ const PRIMARY_NAV = [
 ];
 
 const REPORTS_MENU = [
+  { to: '/reports', label: 'Financial Reports', desc: 'Performance, channels, failures, MDR & growth', icon: FileText },
   { to: '/leakage', label: 'Revenue Leakage', desc: 'Failures & dependency signals', icon: AlertOctagon },
   { to: '/simulator', label: 'What-If Simulator', desc: 'Channel mix & MDR modeling', icon: Sliders },
   { to: '/actions', label: 'Growth Actions', desc: 'Approval & rollout queue', icon: CheckSquare },
@@ -381,6 +384,8 @@ export const DashboardShell: React.FC = () => {
         )}
         <Outlet />
       </main>
+
+      <VyaparIQAssistant />
     </div>
   );
 };

@@ -13,7 +13,7 @@ import {
   PageSkeleton,
 } from '../components/shared/StateFeedback';
 import { useToast } from '../components/shared/Toast';
-import { Badge, Button, Card, CardHeader, Input, StatusIndicator } from '../components/ui/primitives';
+import { Badge, Button, Card, CardHeader, Drawer, Input, StatusIndicator } from '../components/ui/primitives';
 
 const DIAGNOSTIC_PROMPTS = [
   'Why did my payment success rate decrease this month?',
@@ -32,6 +32,7 @@ export const AiAdvisorPage: React.FC = () => {
   const [question, setQuestion] = useState('');
   const [activeConversationId, setActiveConversationId] = useState<string | undefined>();
   const [sentIds, setSentIds] = useState<Record<string, boolean>>({});
+  const [selectedRec, setSelectedRec] = useState<StructuredRecommendation | null>(null);
 
   const convQuery = useQuery({
     queryKey: ['ai-conversations', merchant?._id],
@@ -97,6 +98,22 @@ export const AiAdvisorPage: React.FC = () => {
       setSentIds((prev) => ({ ...prev, [variables.title]: true }));
       queryClient.invalidateQueries({ queryKey: ['actions'] });
       notify(`Added "${variables.title}" to Growth Actions queue.`, 'success');
+    },
+  });
+
+  const recStatusMutation = useMutation({
+    mutationFn: (payload: {
+      id: string;
+      status: 'OPEN' | 'REVIEWED' | 'ACCEPTED' | 'REJECTED' | 'COMPLETED';
+    }) => aiApi.updateRecommendationStatus(payload.id, { status: payload.status }),
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['ai-recommendations'] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-recs-count'] });
+      if (selectedRec && selectedRec._id === updated._id) {
+        setSelectedRec(updated);
+      }
+      notify(`Recommendation marked as ${updated.status?.toLowerCase()}.`, 'success');
     },
   });
 
@@ -422,8 +439,19 @@ export const AiAdvisorPage: React.FC = () => {
               subtitle="Human approval required before simulated rollout"
             />
             <div className="space-y-3">
-              {recommendations.slice(0, 4).map((rec, idx) => {
+              {recommendations.slice(0, 6).map((rec, idx) => {
                 const isSent = sentIds[rec.title] || rec.status === 'CONVERTED';
+                const currentStatus = rec.status || 'OPEN';
+                const statusTone =
+                  currentStatus === 'ACCEPTED' ||
+                  currentStatus === 'COMPLETED' ||
+                  currentStatus === 'CONVERTED'
+                    ? 'success'
+                    : currentStatus === 'REJECTED' || currentStatus === 'DISMISSED'
+                      ? 'error'
+                      : currentStatus === 'REVIEWED'
+                        ? 'info'
+                        : 'warning';
                 return (
                   <div
                     key={rec._id || idx}
@@ -440,19 +468,73 @@ export const AiAdvisorPage: React.FC = () => {
                               : 'info'
                         }
                       />
-                      <span className="text-[11px] text-[#718096]">
-                        {rec.confidenceLevel} confidence
-                      </span>
+                      <StatusIndicator status={currentStatus.replace(/_/g, ' ')} tone={statusTone} />
                     </div>
                     <h4 className="mt-2 font-semibold text-[#002970]">{rec.title}</h4>
                     <p className="mt-1 text-[#718096]">{rec.recommendedAction}</p>
-                    <p className="mt-1.5 font-semibold text-[#16845B]">
-                      Est. impact: {formatCompactInr(rec.estimatedImpact.monthlyNetGainInr)}
-                    </p>
-                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#E5EDF3] pt-2.5">
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-[#16845B]">
+                        Est. impact: {formatCompactInr(rec.estimatedImpact.monthlyNetGainInr)}
+                      </span>
+                      <span className="text-[#718096]">{rec.confidenceLevel} confidence</span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#E5EDF3] pt-2.5">
+                      <Button variant="secondary" size="sm" onClick={() => setSelectedRec(rec)}>
+                        Details
+                      </Button>
                       <Button variant="secondary" size="sm" onClick={() => navigate('/simulator')}>
                         Simulate
                       </Button>
+                      {rec._id && (
+                        <>
+                          {currentStatus === 'OPEN' && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={recStatusMutation.isPending}
+                              onClick={() =>
+                                recStatusMutation.mutate({ id: rec._id!, status: 'REVIEWED' })
+                              }
+                            >
+                              Mark Reviewed
+                            </Button>
+                          )}
+                          {currentStatus !== 'ACCEPTED' && currentStatus !== 'COMPLETED' && (
+                            <Button
+                              size="sm"
+                              disabled={recStatusMutation.isPending}
+                              onClick={() =>
+                                recStatusMutation.mutate({ id: rec._id!, status: 'ACCEPTED' })
+                              }
+                            >
+                              Accept
+                            </Button>
+                          )}
+                          {currentStatus === 'ACCEPTED' && (
+                            <Button
+                              size="sm"
+                              disabled={recStatusMutation.isPending}
+                              onClick={() =>
+                                recStatusMutation.mutate({ id: rec._id!, status: 'COMPLETED' })
+                              }
+                            >
+                              Mark Completed
+                            </Button>
+                          )}
+                          {currentStatus !== 'REJECTED' && currentStatus !== 'COMPLETED' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={recStatusMutation.isPending}
+                              onClick={() =>
+                                recStatusMutation.mutate({ id: rec._id!, status: 'REJECTED' })
+                              }
+                            >
+                              Reject
+                            </Button>
+                          )}
+                        </>
+                      )}
                       {isSent ? (
                         <Button variant="ghost" size="sm" onClick={() => navigate('/actions')}>
                           <CheckCircle2 className="h-3.5 w-3.5 text-[#16845B]" aria-hidden="true" />
@@ -460,6 +542,7 @@ export const AiAdvisorPage: React.FC = () => {
                         </Button>
                       ) : (
                         <Button
+                          variant="secondary"
                           size="sm"
                           onClick={() => sendToActionMutation.mutate(rec)}
                           disabled={sendToActionMutation.isPending}
@@ -475,6 +558,81 @@ export const AiAdvisorPage: React.FC = () => {
           </Card>
         </div>
       </div>
+
+      {/* Recommendation Detail Drawer */}
+      <Drawer
+        open={Boolean(selectedRec)}
+        onClose={() => setSelectedRec(null)}
+        title="Recommendation Details"
+      >
+        {selectedRec && (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-[18px] border border-[#E5EDF3] bg-[#F2FAFD] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Badge variant="info">{selectedRec.targetChannel}</Badge>
+                <Badge variant="neutral">{selectedRec.confidenceLevel} Confidence</Badge>
+              </div>
+              <h2 className="mt-2 text-sm font-semibold text-[#002970]">{selectedRec.title}</h2>
+              <p className="mt-1 text-[#718096]">
+                Priority: <strong className="text-[#172B4D]">{selectedRec.priority}</strong> ·
+                Status:{' '}
+                <strong className="text-[#172B4D]">{selectedRec.status || 'OPEN'}</strong>
+              </p>
+            </div>
+
+            <div className="space-y-3 rounded-[18px] border border-[#E5EDF3] bg-white p-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
+                  1. Observation
+                </p>
+                <p className="mt-1 leading-relaxed text-[#172B4D]">
+                  {selectedRec.problemIdentified}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
+                  2. Supporting Evidence
+                </p>
+                <ul className="mt-1 list-disc space-y-1 pl-4 text-[#172B4D]">
+                  {selectedRec.supportingEvidence.map((ev, i) => (
+                    <li key={i}>{ev}</li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
+                  3. Possible Explanation
+                </p>
+                <p className="mt-1 leading-relaxed text-[#172B4D]">
+                  {selectedRec.rootCauseHypothesis}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
+                  4. Recommended Action
+                </p>
+                <p className="mt-1 leading-relaxed text-[#172B4D]">
+                  {selectedRec.recommendedAction}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
+                  5. Estimated Business Impact (Modelled)
+                </p>
+                <p className="mt-1 font-semibold text-[#16845B]">
+                  {selectedRec.estimatedImpact.summary} (
+                  {formatCompactInr(selectedRec.estimatedImpact.monthlyNetGainInr)}/mo est.,{' '}
+                  {formatCompactInr(selectedRec.estimatedImpact.mdrSavingsInr)} MDR savings)
+                </p>
+              </div>
+              <div className="rounded-[12px] border border-[#B8E6FA] bg-[#E6F8FE] p-3 text-[#002970]">
+                <p className="font-semibold">Data Limitations &amp; Confidence</p>
+                <p className="mt-0.5 leading-relaxed">{selectedRec.uncertaintyNotes}</p>
+              </div>
+            </div>
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 };

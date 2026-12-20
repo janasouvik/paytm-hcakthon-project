@@ -37,7 +37,20 @@ const llmOutputSchema = z.object({
   uncertaintyAndLimitations: z.string().min(10),
 });
 
-function buildGroundedPrompt(question: string, facts: AdvisorFactPacket): string {
+function buildGroundedPrompt(
+  question: string,
+  facts: AdvisorFactPacket,
+  languageCode = 'en-IN'
+): string {
+  const languageHint =
+    languageCode === 'hi-IN'
+      ? 'Respond in natural Hindi (Devanagari script) using clear Indian financial phrasing, while keeping JSON keys in English.'
+      : languageCode === 'kn-IN'
+        ? 'Respond in natural Kannada script using clear Indian financial phrasing, while keeping JSON keys in English.'
+        : languageCode !== 'en-IN'
+          ? `Respond in language code ${languageCode} using clear Indian financial phrasing, while keeping JSON keys in English.`
+          : 'Respond in clear, concise English.';
+
   const compactFacts = {
     merchantName: facts.merchantName,
     category: facts.category,
@@ -74,6 +87,9 @@ function buildGroundedPrompt(question: string, facts: AdvisorFactPacket): string
       observedFacts: a.observedFacts,
       attemptedAtRiskValueInr: a.attemptedAtRiskValueInr,
     })),
+    smartCheckoutSummary: facts.smartCheckoutSummary,
+    whatIfSummary: facts.whatIfSummary,
+    recentTransactionsSummary: facts.recentTransactionsSummary?.slice(0, 3),
   };
 
   return `You are VyaparIQ, an institutional AI payment growth advisor for Indian merchants.
@@ -81,7 +97,8 @@ STRICT RULES:
 1. NEVER invent or alter financial numbers. Only cite exact figures from the VERIFIED_FACTS JSON below.
 2. Distinguish observed facts from suspected causes.
 3. Explicitly note uncertainty and that MDR rates are configurable prototype assumptions.
-4. Return ONLY valid JSON matching this exact shape:
+4. ${languageHint}
+5. Return ONLY valid JSON matching this exact shape:
 {
   "answerSummary": "concise evidence-backed answer",
   "keyFindings": ["finding 1", "finding 2", "finding 3"],
@@ -237,7 +254,8 @@ export async function runGroundedAiAdvisor(
   question: string,
   preset?: string,
   startDate?: string,
-  endDate?: string
+  endDate?: string,
+  languageCode = 'en-IN'
 ): Promise<AdvisorResponsePayload> {
   const [facts, merchant] = await Promise.all([
     buildFactPacket(merchantId, preset, startDate, endDate),
@@ -247,7 +265,7 @@ export async function runGroundedAiAdvisor(
   const fallback = buildDeterministicAdvice(question, facts);
 
   try {
-    const prompt = buildGroundedPrompt(question, facts);
+    const prompt = buildGroundedPrompt(question, facts, languageCode);
     const llmResult = await invokeConfiguredLlmJson(merchant?.aiSettings?.preferredProvider, prompt);
     if (!llmResult) {
       return fallback;

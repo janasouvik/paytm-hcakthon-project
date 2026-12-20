@@ -9,6 +9,19 @@ import { Merchant } from '../../models/Merchant';
 import { Transaction } from '../../models/Transaction';
 import { resolveDateRange } from '../../utils/dateRange';
 import { normalizeFutureSimulatedTransactions } from '../transactions/transactionService';
+import {
+  applyPercentInr,
+  calcNetProceedsInr,
+  roundInr,
+  roundPercent,
+  sumInr,
+} from '../../utils/money';
+
+export interface ChannelFailureReason {
+  reason: string;
+  count: number;
+  failedValueInr: number;
+}
 
 export interface ChannelMetric {
   channel: PaymentChannel;
@@ -30,6 +43,7 @@ export interface ChannelMetric {
   averageTransactionValue: number;
   avgLatencyMs: number;
   topFailureReason: string | null;
+  topFailureReasons: ChannelFailureReason[];
 }
 
 export interface DashboardSummary {
@@ -83,7 +97,7 @@ export interface DashboardSummary {
 }
 
 function round2(n: number): number {
-  return Math.round((n + Number.EPSILON) * 100) / 100;
+  return roundInr(n);
 }
 
 export async function getChannelAnalytics(
@@ -142,6 +156,7 @@ export async function getChannelAnalytics(
         $group: {
           _id: { channel: '$channel', reason: '$failureReason' },
           count: { $sum: 1 },
+          failedValueInr: { $sum: '$amount' },
         },
       },
       { $sort: { count: -1 } },
@@ -164,14 +179,25 @@ export async function getChannelAnalytics(
   ]);
 
   const topReasonByChannel = new Map<string, string>();
+  const reasonsListByChannel = new Map<string, ChannelFailureReason[]>();
   for (const r of reasonAgg) {
-    if (!topReasonByChannel.has(r._id.channel)) {
-      topReasonByChannel.set(r._id.channel, `${r._id.reason} (${r.count})`);
+    const ch = String(r._id.channel);
+    if (!topReasonByChannel.has(ch)) {
+      topReasonByChannel.set(ch, `${r._id.reason} (${r.count})`);
+    }
+    const existing = reasonsListByChannel.get(ch) || [];
+    if (existing.length < 5) {
+      existing.push({
+        reason: String(r._id.reason),
+        count: Number(r.count || 0),
+        failedValueInr: round2(Number(r.failedValueInr || 0)),
+      });
+      reasonsListByChannel.set(ch, existing);
     }
   }
 
   const aggMap = new Map(channelAgg.map((c) => [c._id as PaymentChannel, c]));
-  const totalRealizedGtv = channelAgg.reduce((acc, c) => acc + (c.grossTransactionValue || 0), 0);
+  const totalRealizedGtv = sumInr(channelAgg.map((c) => Number(c.grossTransactionValue || 0)));
 
   const channels: ChannelMetric[] = PAYMENT_CHANNELS.map((ch) => {
     const raw = aggMap.get(ch);
@@ -182,10 +208,10 @@ export async function getChannelAnalytics(
     const failedTx = raw?.failedTransactions || 0;
     const refundedTx = raw?.refundedTransactions || 0;
     const grossGtv = round2(raw?.grossTransactionValue || 0);
-    const successGtv = raw?.successfulGtv || 0;
+    const successGtv = round2(raw?.successfulGtv || 0);
     const refundAmt = round2(raw?.refundAmount || 0);
-    const estMdr = round2((successGtv * assumedMdr) / 100);
-    const netProceeds = round2(Math.max(0, grossGtv - refundAmt - estMdr));
+    const estMdr = applyPercentInr(successGtv, assumedMdr);
+    const netProceeds = calcNetProceedsInr(grossGtv, refundAmt, estMdr);
 
     return {
       channel: ch,
@@ -195,20 +221,20 @@ export async function getChannelAnalytics(
       successfulTransactions: successTx,
       failedTransactions: failedTx,
       refundedTransactions: refundedTx,
-      successRate: totalTx > 0 ? round2((successTx / totalTx) * 100) : 0,
-      failureRate: totalTx > 0 ? round2((failedTx / totalTx) * 100) : 0,
+      successRate: roundPercent(successTx, totalTx),
+      failureRate: roundPercent(failedTx, totalTx),
       grossTransactionValue: grossGtv,
       attemptedFailedValue: round2(raw?.attemptedFailedValue || 0),
       refundAmount: refundAmt,
       assumedMdrPercent: assumedMdr,
       estimatedMdrCost: estMdr,
       netProceeds,
-      channelDependencyPct:
-        totalRealizedGtv > 0 ? round2((grossGtv / totalRealizedGtv) * 100) : 0,
+      channelDependencyPct: roundPercent(grossGtv, totalRealizedGtv),
       averageTransactionValue:
         successTx + refundedTx > 0 ? round2(grossGtv / (successTx + refundedTx)) : 0,
       avgLatencyMs: Math.round(raw?.avgLatencyMs || 0),
       topFailureReason: topReasonByChannel.get(ch) || null,
+      topFailureReasons: reasonsListByChannel.get(ch) || [],
     };
   });
 
@@ -229,11 +255,11 @@ export async function getChannelAnalytics(
     totalTransactions: channels.reduce((s, c) => s + c.totalTransactions, 0),
     successfulTransactions: channels.reduce((s, c) => s + c.successfulTransactions, 0),
     failedTransactions: channels.reduce((s, c) => s + c.failedTransactions, 0),
-    grossTransactionValue: round2(channels.reduce((s, c) => s + c.grossTransactionValue, 0)),
-    estimatedMdrCost: round2(channels.reduce((s, c) => s + c.estimatedMdrCost, 0)),
-    refundAmount: round2(channels.reduce((s, c) => s + c.refundAmount, 0)),
-    netProceeds: round2(channels.reduce((s, c) => s + c.netProceeds, 0)),
-    attemptedFailedValue: round2(channels.reduce((s, c) => s + c.attemptedFailedValue, 0)),
+    grossTransactionValue: sumInr(channels.map((c) => c.grossTransactionValue)),
+    estimatedMdrCost: sumInr(channels.map((c) => c.estimatedMdrCost)),
+    refundAmount: sumInr(channels.map((c) => c.refundAmount)),
+    netProceeds: sumInr(channels.map((c) => c.netProceeds)),
+    attemptedFailedValue: sumInr(channels.map((c) => c.attemptedFailedValue)),
   };
 
   return {

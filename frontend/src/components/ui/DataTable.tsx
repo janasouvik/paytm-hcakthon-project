@@ -22,6 +22,8 @@ export function DataTable<T>({
   onRowClick,
   rowClassName,
   emptyMessage = 'No records available.',
+  controlledSort,
+  onSortChange,
 }: {
   caption: string;
   columns: DataTableColumn<T>[];
@@ -30,14 +32,19 @@ export function DataTable<T>({
   onRowClick?: (row: T) => void;
   rowClassName?: (row: T) => string;
   emptyMessage?: string;
+  controlledSort?: { key: string; direction: 'ascending' | 'descending' } | null;
+  onSortChange?: (key: string, direction: 'ascending' | 'descending') => void;
 }) {
   const captionId = useId();
-  const [sortState, setSortState] = useState<{
+  const [internalSortState, setInternalSortState] = useState<{
     key: string;
     direction: 'ascending' | 'descending';
   } | null>(null);
 
+  const sortState = controlledSort !== undefined ? controlledSort : internalSortState;
+
   const sortedRows = useMemo(() => {
+    if (onSortChange) return rows;
     if (!sortState) return rows;
     const col = columns.find((c) => c.key === sortState.key);
     if (!col?.sortValue) return rows;
@@ -50,18 +57,18 @@ export function DataTable<T>({
       }
       return factor * collator.compare(String(va), String(vb));
     });
-  }, [rows, columns, sortState]);
+  }, [rows, columns, sortState, onSortChange]);
 
   const toggleSort = (key: string) => {
-    setSortState((prev) => {
-      if (prev?.key === key) {
-        return {
-          key,
-          direction: prev.direction === 'ascending' ? 'descending' : 'ascending',
-        };
-      }
-      return { key, direction: 'ascending' };
-    });
+    const nextDir: 'ascending' | 'descending' =
+      sortState?.key === key && sortState.direction === 'ascending'
+        ? 'descending'
+        : 'ascending';
+    if (onSortChange) {
+      onSortChange(key, nextDir);
+      return;
+    }
+    setInternalSortState({ key, direction: nextDir });
   };
 
   return (

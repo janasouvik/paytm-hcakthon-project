@@ -39,6 +39,24 @@ export interface AdvisorFactPacket {
   averageTransactionValueInr: number;
   channels: ChannelMetric[];
   leakageAlerts: LeakageAlert[];
+  recentTransactionsSummary?: Array<{
+    transactionId: string;
+    channel: string;
+    amount: number;
+    status: string;
+    productName?: string;
+    timestamp: string;
+  }>;
+  smartCheckoutSummary?: {
+    bestMarginChannel: string;
+    bestMarginMdrPct: number;
+    highestCostChannel: string;
+    highestCostMdrPct: number;
+  };
+  whatIfSummary?: {
+    estimatedMonthlySavingsInr: number;
+    description: string;
+  };
 }
 
 export interface AdvisorResponsePayload {
@@ -66,6 +84,23 @@ export async function buildFactPacket(
     detectRevenueLeakage(merchantId, preset || '30d', startDate, endDate),
   ]);
 
+  const active = dash.channelDistribution.filter((c) => c.totalTransactions > 0);
+  const lowestMdrCh = [...dash.channelDistribution].sort(
+    (a, b) => a.assumedMdrPercent - b.assumedMdrPercent
+  )[0];
+  const highestMdrCh = [...dash.channelDistribution].sort(
+    (a, b) => b.assumedMdrPercent - a.assumedMdrPercent
+  )[0];
+  const shiftCard = active.find((c) => c.channel === 'CREDIT_CARD');
+  const shiftTarget = dash.channelDistribution.find((c) => c.channel === 'QR');
+  const shiftEstSavings =
+    shiftCard && shiftTarget
+      ? Math.round(
+          (shiftCard.grossTransactionValue * 0.1 * Math.max(0, shiftCard.assumedMdrPercent - shiftTarget.assumedMdrPercent)) /
+            100
+        )
+      : 0;
+
   return {
     merchantName: merchant?.businessName || 'Merchant',
     category: merchant?.category || 'Retail',
@@ -84,6 +119,30 @@ export async function buildFactPacket(
     averageTransactionValueInr: dash.kpis.averageTransactionValue,
     channels: dash.channelDistribution,
     leakageAlerts: leakage.alerts,
+    recentTransactionsSummary: dash.recentTransactions.slice(0, 5).map((t) => ({
+      transactionId: String(t.transactionId || ''),
+      channel: String(t.channel || ''),
+      amount: Number(t.amount || 0),
+      status: String(t.status || ''),
+      productName: t.productName ? String(t.productName) : undefined,
+      timestamp: t.timestamp ? new Date(String(t.timestamp)).toISOString() : '',
+    })),
+    smartCheckoutSummary:
+      lowestMdrCh && highestMdrCh
+        ? {
+            bestMarginChannel: lowestMdrCh.displayName,
+            bestMarginMdrPct: lowestMdrCh.assumedMdrPercent,
+            highestCostChannel: highestMdrCh.displayName,
+            highestCostMdrPct: highestMdrCh.assumedMdrPercent,
+          }
+        : undefined,
+    whatIfSummary: {
+      estimatedMonthlySavingsInr: shiftEstSavings,
+      description:
+        shiftEstSavings > 0
+          ? `Shifting 10% Credit Card volume to Dynamic QR saves roughly ${fmtInr(shiftEstSavings)} in prototype MDR costs.`
+          : 'Balance high-MDR cards toward UPI and Dynamic QR in What-If Simulator.',
+    },
   };
 }
 
@@ -297,6 +356,44 @@ export function buildDeterministicAdvice(
       costliest
         ? `Highest cost rail: ${costliest.displayName} (${fmtInr(costliest.estimatedMdrCost)} assumed MDR).`
         : 'Moderate MDR footprint.'
+    );
+  } else if (q.includes('checkout') || q.includes('smart checkout') || q.includes('product')) {
+    const sc = facts.smartCheckoutSummary;
+    answerSummary =
+      `For Smart Checkout sales at ${facts.merchantName}, ` +
+      (sc
+        ? `${sc.bestMarginChannel} preserves the highest payment margin at ${sc.bestMarginMdrPct}% assumed MDR, compared with ${sc.highestCostChannel} at ${sc.highestCostMdrPct}%. `
+        : 'Paytm Dynamic QR and UPI preserve the highest merchant net proceeds. ') +
+      `Overall merchant acceptance is ${facts.overallSuccessRate}% across ${facts.totalTransactions} transactions.`;
+    keyFindings.push(
+      sc
+        ? `Lowest assumed MDR rail: ${sc.bestMarginChannel} (${sc.bestMarginMdrPct}%).`
+        : 'QR & UPI minimize MDR drag.',
+      `Current period net merchant proceeds: ${fmtInr(facts.netProceedsInr)}.`
+    );
+  } else if (q.includes('simulat') || q.includes('what if') || q.includes('what-if') || q.includes('shift') || q.includes('mix')) {
+    const wh = facts.whatIfSummary;
+    answerSummary =
+      (wh
+        ? `${wh.description} `
+        : 'Adjusting channel share in the What-If Simulator projects net proceeds and MDR cost changes. ') +
+      `Your current baseline over ${facts.periodLabel} is ${fmtInr(facts.grossTransactionValueInr)} GTV with ${fmtInr(facts.estimatedMdrCostInr)} estimated MDR.`;
+    keyFindings.push(
+      `Current GTV: ${fmtInr(facts.grossTransactionValueInr)}; Net proceeds: ${fmtInr(facts.netProceedsInr)}.`,
+      wh ? wh.description : 'Run a mix shift scenario in the What-If Simulator.'
+    );
+  } else if (q.includes('transaction') || q.includes('history') || q.includes('recent') || q.includes('ledger')) {
+    const latest = facts.recentTransactionsSummary?.[0];
+    answerSummary =
+      `${facts.merchantName} recorded ${facts.totalTransactions} total transactions (${facts.successfulTransactions} successful, ${facts.failedTransactions} failed) in ${facts.periodLabel}, with an average ticket of ${fmtInr(facts.averageTransactionValueInr)}.` +
+      (latest
+        ? ` Latest entry: ${latest.transactionId} via ${latest.channel} for ${fmtInr(latest.amount)} (${latest.status}).`
+        : '');
+    keyFindings.push(
+      `Total volume: ${fmtInr(facts.grossTransactionValueInr)} across ${facts.totalTransactions} transactions.`,
+      ...(facts.recentTransactionsSummary || [])
+        .slice(0, 2)
+        .map((t) => `${t.transactionId}: ${t.channel} ${fmtInr(t.amount)} (${t.status})`)
     );
   } else if (q.includes('losing') || q.includes('leak') || q.includes('revenue') || q.includes('abandon')) {
     answerSummary =

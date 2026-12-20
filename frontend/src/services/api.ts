@@ -2,11 +2,14 @@ import { useAppStore } from '../store/useAppStore';
 import {
   ChannelMetric,
   CheckoutAnalysisResult,
+  CheckoutOrder,
   DashboardData,
   GrowthActionItem,
   ImpactRecordItem,
   LeakageAlert,
   MerchantProfile,
+  ReportType,
+  ReportsBundle,
   StructuredRecommendation,
   TransactionItem,
   UserProfile,
@@ -223,6 +226,20 @@ export const analyticsApi = {
       alerts: LeakageAlert[];
       factVsCauseNote: string;
     }>(`/analytics/leakage?${dateQuery(filter)}`),
+  reports: (filter: { preset: string; startDate?: string; endDate?: string }) =>
+    request<ReportsBundle>(`/analytics/reports?${dateQuery(filter)}`),
+  exportReportCsv: async (
+    type: ReportType,
+    filter: { preset: string; startDate?: string; endDate?: string }
+  ): Promise<Blob> => {
+    const res = await performFetch(
+      `/analytics/reports/export?type=${encodeURIComponent(type)}&${dateQuery(filter)}`
+    );
+    if (!res.ok) {
+      throw new ApiError(mapHttpErrorMessage(res.status), res.status);
+    }
+    return res.blob();
+  },
 };
 
 export const transactionsApi = {
@@ -232,6 +249,10 @@ export const transactionsApi = {
     channel?: string;
     status?: string;
     search?: string;
+    minAmount?: number | string;
+    maxAmount?: number | string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
     preset?: string;
     startDate?: string;
     endDate?: string;
@@ -242,6 +263,7 @@ export const transactionsApi = {
     });
     return requestWithMeta<TransactionItem[]>(`/transactions?${sp.toString()}`);
   },
+  getById: (id: string) => request<TransactionItem>(`/transactions/${id}`),
   previewCsv: (file: File) => {
     const fd = new FormData();
     fd.append('file', file);
@@ -265,8 +287,31 @@ export const transactionsApi = {
     }>('/transactions/import/commit', { method: 'POST', body: fd });
   },
   exportUrl: (preset = '90d') => `${API_BASE}/transactions/export?preset=${preset}`,
-  exportCsv: async (preset = '90d'): Promise<Blob> => {
-    const res = await performFetch(`/transactions/export?preset=${encodeURIComponent(preset)}`);
+  exportCsv: async (
+    params:
+      | string
+      | {
+          preset?: string;
+          startDate?: string;
+          endDate?: string;
+          channel?: string;
+          status?: string;
+          search?: string;
+          minAmount?: number | string;
+          maxAmount?: number | string;
+          sortBy?: string;
+          sortOrder?: 'asc' | 'desc';
+        } = '90d'
+  ): Promise<Blob> => {
+    const sp = new URLSearchParams();
+    if (typeof params === 'string') {
+      sp.set('preset', params);
+    } else {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') sp.set(k, String(v));
+      });
+    }
+    const res = await performFetch(`/transactions/export?${sp.toString()}`);
     if (!res.ok) {
       throw new ApiError(mapHttpErrorMessage(res.status), res.status);
     }
@@ -296,6 +341,50 @@ export const transactionsApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  createCheckoutOrder: (payload: {
+    productName: string;
+    price: number;
+    costPrice?: number;
+    channel: string;
+    customerRef?: string;
+    simulatedOutcome?: 'SUCCESS' | 'FAILED';
+  }) =>
+    request<CheckoutOrder>('/transactions/checkout/orders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getCheckoutOrder: (orderId: string) =>
+    request<{ order: CheckoutOrder; transaction: TransactionItem | null }>(
+      `/transactions/checkout/orders/${encodeURIComponent(orderId)}`
+    ),
+  startCheckoutPayment: (
+    orderId: string,
+    payload: { channel?: string; simulatedOutcome?: 'SUCCESS' | 'FAILED' } = {}
+  ) =>
+    request<{
+      order: CheckoutOrder;
+      alreadyCompleted: boolean;
+      alreadyProcessing: boolean;
+    }>(`/transactions/checkout/orders/${encodeURIComponent(orderId)}/pay`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  completeCheckoutPayment: (orderId: string) =>
+    request<{ order: CheckoutOrder; transaction: TransactionItem | null }>(
+      `/transactions/checkout/orders/${encodeURIComponent(orderId)}/complete`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }
+    ),
+  cancelCheckoutOrder: (orderId: string) =>
+    request<CheckoutOrder>(
+      `/transactions/checkout/orders/${encodeURIComponent(orderId)}/cancel`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }
+    ),
 };
 
 export const aiApi = {
@@ -343,6 +432,78 @@ export const aiApi = {
     request<StructuredRecommendation[]>('/ai/recommendations/refresh', {
       method: 'POST',
       body: JSON.stringify({ preset }),
+    }),
+  updateRecommendationStatus: (
+    id: string,
+    payload: {
+      status: 'OPEN' | 'REVIEWED' | 'ACCEPTED' | 'REJECTED' | 'COMPLETED' | 'DISMISSED';
+      notes?: string;
+    }
+  ) =>
+    request<StructuredRecommendation>(`/ai/recommendations/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  voiceCapabilities: () =>
+    request<{
+      sttConfigured: boolean;
+      ttsConfigured: boolean;
+      supportedLanguages: Array<{ code: string; label: string }>;
+    }>('/ai/voice/capabilities'),
+  voiceStt: (audioBlob: Blob, languageCode = 'unknown') => {
+    const fd = new FormData();
+    const ext = audioBlob.type.includes('mp4') ? 'm4a' : audioBlob.type.includes('ogg') ? 'ogg' : 'webm';
+    fd.append('file', audioBlob, `voice-query.${ext}`);
+    fd.append('languageCode', languageCode);
+    return request<{
+      transcript: string;
+      languageCode: string;
+      provider: string;
+    }>('/ai/voice/stt', {
+      method: 'POST',
+      body: fd,
+      timeoutMs: 20_000,
+    });
+  },
+  voiceQuery: (payload: {
+    question: string;
+    conversationId?: string;
+    preset?: string;
+    startDate?: string;
+    endDate?: string;
+    languageCode?: string;
+  }) =>
+    request<{
+      conversationId: string;
+      reply: string;
+      spokenText: string;
+      keyFindings: string[];
+      recommendations: StructuredRecommendation[];
+      uncertaintyAndLimitations: string;
+      providerUsed: string;
+      languageCode: string;
+      analyticsContext: {
+        periodLabel: string;
+        overallSuccessRate: number;
+        grossTransactionValueInr: number;
+        netProceedsInr: number;
+        estimatedMdrCostInr: number;
+      };
+    }>('/ai/voice/query', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 20_000,
+    }),
+  voiceTts: (payload: { text: string; languageCode?: string }) =>
+    request<{
+      audioBase64: string;
+      mimeType: string;
+      languageCode: string;
+      provider: string;
+    }>('/ai/voice/tts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 20_000,
     }),
 };
 

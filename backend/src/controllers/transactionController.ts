@@ -10,10 +10,31 @@ import {
   previewCsvBuffer,
   recordCheckoutTransaction,
 } from '../services/transactions/transactionService';
-import { checkoutAnalyzeSchema, checkoutRecordSchema } from '../validators/schemas';
+import {
+  checkoutAnalyzeSchema,
+  checkoutRecordSchema,
+  createCheckoutOrderSchema,
+  startCheckoutPaymentSchema,
+} from '../validators/schemas';
+import {
+  cancelCheckoutOrder,
+  completeCheckoutPayment,
+  createCheckoutOrder,
+  getCheckoutOrder,
+  startCheckoutPayment,
+} from '../services/transactions/checkoutGatewayService';
 
 export const getTransactions = asyncHandler(async (req: Request, res: Response) => {
   const q = req.query as Record<string, string | undefined>;
+  const minAmount =
+    q.minAmount !== undefined && q.minAmount !== '' && !Number.isNaN(Number(q.minAmount))
+      ? Number(q.minAmount)
+      : undefined;
+  const maxAmount =
+    q.maxAmount !== undefined && q.maxAmount !== '' && !Number.isNaN(Number(q.maxAmount))
+      ? Number(q.maxAmount)
+      : undefined;
+
   const result = await listTransactions({
     merchantId: req.user!.merchantId,
     page: q.page ? Number(q.page) : 1,
@@ -21,6 +42,10 @@ export const getTransactions = asyncHandler(async (req: Request, res: Response) 
     channel: q.channel,
     status: q.status,
     search: q.search,
+    minAmount,
+    maxAmount,
+    sortBy: q.sortBy,
+    sortOrder: q.sortOrder,
     preset: q.preset,
     startDate: q.startDate,
     endDate: q.endDate,
@@ -63,10 +88,37 @@ export const commitCsvImport = asyncHandler(async (req: Request, res: Response) 
 });
 
 export const exportTransactions = asyncHandler(async (req: Request, res: Response) => {
-  const { preset } = req.query as Record<string, string | undefined>;
-  const csv = await exportTransactionsCsv(req.user!.merchantId, preset);
+  const q = req.query as Record<string, string | undefined>;
+  const minAmount =
+    q.minAmount !== undefined && q.minAmount !== '' && !Number.isNaN(Number(q.minAmount))
+      ? Number(q.minAmount)
+      : undefined;
+  const maxAmount =
+    q.maxAmount !== undefined && q.maxAmount !== '' && !Number.isNaN(Number(q.maxAmount))
+      ? Number(q.maxAmount)
+      : undefined;
+
+  const csv = await exportTransactionsCsv({
+    merchantId: req.user!.merchantId,
+    channel: q.channel,
+    status: q.status,
+    search: q.search,
+    minAmount,
+    maxAmount,
+    sortBy: q.sortBy,
+    sortOrder: q.sortOrder,
+    preset: q.preset || '90d',
+    startDate: q.startDate,
+    endDate: q.endDate,
+  });
+
+  const dateTag = new Date().toISOString().slice(0, 10);
+  const presetTag = (q.preset || '90d').replace(/[^a-z0-9_-]/gi, '');
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="vyapariq-transactions.csv"');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="pocket-transactions-${presetTag}-${dateTag}.csv"`
+  );
   res.send(csv);
 });
 
@@ -80,4 +132,31 @@ export const postRecordCheckout = asyncHandler(async (req: Request, res: Respons
   const input = checkoutRecordSchema.parse(req.body);
   const transaction = await recordCheckoutTransaction(req.user!.merchantId, input);
   res.status(201).json({ success: true, data: transaction });
+});
+
+export const postCreateCheckoutOrder = asyncHandler(async (req: Request, res: Response) => {
+  const input = createCheckoutOrderSchema.parse(req.body);
+  const order = await createCheckoutOrder(req.user!.merchantId, input);
+  res.status(201).json({ success: true, data: order });
+});
+
+export const getCheckoutOrderDetail = asyncHandler(async (req: Request, res: Response) => {
+  const data = await getCheckoutOrder(req.user!.merchantId, String(req.params.orderId));
+  res.json({ success: true, data });
+});
+
+export const postStartCheckoutPayment = asyncHandler(async (req: Request, res: Response) => {
+  const input = startCheckoutPaymentSchema.parse(req.body || {});
+  const data = await startCheckoutPayment(req.user!.merchantId, String(req.params.orderId), input);
+  res.json({ success: true, data });
+});
+
+export const postCompleteCheckoutPayment = asyncHandler(async (req: Request, res: Response) => {
+  const data = await completeCheckoutPayment(req.user!.merchantId, String(req.params.orderId));
+  res.json({ success: true, data });
+});
+
+export const postCancelCheckoutOrder = asyncHandler(async (req: Request, res: Response) => {
+  const order = await cancelCheckoutOrder(req.user!.merchantId, String(req.params.orderId));
+  res.json({ success: true, data: order });
 });

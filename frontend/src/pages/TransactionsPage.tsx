@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Plus } from 'lucide-react';
+import { Download, Plus, RotateCcw } from 'lucide-react';
 import { transactionsApi } from '../services/api';
 import { useAppStore } from '../store/useAppStore';
 import { TransactionItem } from '../types';
@@ -37,11 +37,29 @@ export const TransactionsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [minAmount, setMinAmount] = useState('');
   const [maxAmount, setMaxAmount] = useState('');
+  const [sortState, setSortState] = useState<{
+    key: string;
+    direction: 'ascending' | 'descending';
+  } | null>(null);
   const [selected, setSelected] = useState<TransactionItem | null>(null);
   const [exportError, setExportError] = useState('');
 
+  const sortOrder = sortState ? (sortState.direction === 'ascending' ? 'asc' : 'desc') : undefined;
+
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['transactions', merchant?._id, dateFilter, page, channel, status, search],
+    queryKey: [
+      'transactions',
+      merchant?._id,
+      dateFilter,
+      page,
+      channel,
+      status,
+      search,
+      minAmount,
+      maxAmount,
+      sortState?.key,
+      sortOrder,
+    ],
     queryFn: () =>
       transactionsApi.list({
         page,
@@ -49,38 +67,57 @@ export const TransactionsPage: React.FC = () => {
         channel,
         status,
         search,
+        minAmount,
+        maxAmount,
+        sortBy: sortState?.key,
+        sortOrder,
         preset: dateFilter.preset,
         startDate: dateFilter.startDate,
         endDate: dateFilter.endDate,
       }),
   });
 
+  const hasActiveFilters = Boolean(search || channel || status || minAmount || maxAmount);
+
+  const clearFilters = () => {
+    setSearch('');
+    setChannel('');
+    setStatus('');
+    setMinAmount('');
+    setMaxAmount('');
+    setSortState(null);
+    setPage(1);
+  };
+
   const handleExport = async () => {
     setExportError('');
     try {
-      const blob = await transactionsApi.exportCsv(dateFilter.preset);
+      const blob = await transactionsApi.exportCsv({
+        preset: dateFilter.preset,
+        startDate: dateFilter.startDate,
+        endDate: dateFilter.endDate,
+        channel,
+        status,
+        search,
+        minAmount,
+        maxAmount,
+        sortBy: sortState?.key,
+        sortOrder,
+      });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'pocket-transactions.csv';
+      const dateTag = new Date().toISOString().slice(0, 10);
+      a.download = `pocket-transactions-${dateFilter.preset}-${dateTag}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-      notify('Exported transaction ledger CSV.', 'success');
+      notify('Exported filtered transaction ledger CSV.', 'success');
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Failed to export CSV');
     }
   };
 
-  const filteredItems = useMemo(() => {
-    const raw = data?.data || [];
-    const min = minAmount !== '' ? Number(minAmount) : null;
-    const max = maxAmount !== '' ? Number(maxAmount) : null;
-    return raw.filter((tx) => {
-      if (min !== null && !Number.isNaN(min) && tx.amount < min) return false;
-      if (max !== null && !Number.isNaN(max) && tx.amount > max) return false;
-      return true;
-    });
-  }, [data?.data, minAmount, maxAmount]);
+  const filteredItems = data?.data || [];
 
   const columns: DataTableColumn<TransactionItem>[] = [
     {
@@ -192,6 +229,14 @@ export const TransactionsPage: React.FC = () => {
         <CardHeader
           title="Payment Ledger"
           subtitle={`${meta.total || 0} transactions found in selected date window`}
+          action={
+            hasActiveFilters ? (
+              <Button variant="ghost" size="sm" onClick={clearFilters}>
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Clear Filters
+              </Button>
+            ) : undefined
+          }
         />
 
         <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
@@ -240,7 +285,10 @@ export const TransactionsPage: React.FC = () => {
             aria-label="Minimum amount INR"
             placeholder="Min ₹"
             value={minAmount}
-            onChange={(e) => setMinAmount(e.target.value)}
+            onChange={(e) => {
+              setMinAmount(e.target.value);
+              setPage(1);
+            }}
             className="text-xs tabular-nums"
           />
           <Input
@@ -249,7 +297,10 @@ export const TransactionsPage: React.FC = () => {
             aria-label="Maximum amount INR"
             placeholder="Max ₹"
             value={maxAmount}
-            onChange={(e) => setMaxAmount(e.target.value)}
+            onChange={(e) => {
+              setMaxAmount(e.target.value);
+              setPage(1);
+            }}
             className="text-xs tabular-nums"
           />
         </div>
@@ -258,6 +309,8 @@ export const TransactionsPage: React.FC = () => {
           <EmptyState
             title="No matching transactions"
             description="Adjust your search term, payment channel, status, amount range, or date preset."
+            actionLabel={hasActiveFilters ? 'Clear Filters' : undefined}
+            onAction={hasActiveFilters ? clearFilters : undefined}
           />
         ) : (
           <>
@@ -267,6 +320,11 @@ export const TransactionsPage: React.FC = () => {
               rows={filteredItems}
               getRowKey={(tx) => tx._id}
               onRowClick={(tx) => setSelected(tx)}
+              controlledSort={sortState}
+              onSortChange={(key, direction) => {
+                setSortState({ key, direction });
+                setPage(1);
+              }}
             />
 
             <div className="mt-4 flex items-center justify-between border-t border-[#E5EDF3] pt-3 text-xs text-[#718096]">
@@ -333,10 +391,19 @@ export const TransactionsPage: React.FC = () => {
                 ['Customer Reference', selected.customerRef],
                 ['Gateway / Terminal', selected.deviceOrGateway],
                 ['Latency', `${selected.latencyMs} ms`],
-                ['Failure Reason', selected.failureReason || 'None'],
-                ['Assumed MDR Rate', `${selected.mdrRateApplied}%`],
+                ['Failure Code / Reason', selected.failureReason || 'None'],
+                ['Refund Amount', formatInr(selected.refundAmount || 0, 2)],
+                ['Assumed MDR Rate', `${selected.mdrRateApplied}% (prototype assumption)`],
                 ['Estimated MDR Cost', formatInr(selected.estimatedMdrAmount, 2)],
-                ['Net Proceeds', formatInr(selected.netAmount, 2)],
+                [
+                  'Net Proceeds',
+                  selected.status === 'SUCCESS'
+                    ? formatInr(selected.netAmount, 2)
+                    : selected.status === 'REFUNDED'
+                      ? `${formatInr(selected.netAmount, 2)} (after refund)`
+                      : '₹0.00 (failed attempt)',
+                ],
+                ['Dataset Mode', selected.isSimulated ? 'Synthetic Demo' : 'Merchant Import'],
               ].map(([k, v]) => (
                 <div key={k} className="flex items-center justify-between gap-4 py-2.5">
                   <span className="text-[#718096]">{k}</span>

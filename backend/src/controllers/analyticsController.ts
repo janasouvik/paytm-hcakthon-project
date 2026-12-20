@@ -5,6 +5,7 @@ import {
   getDashboardSummary,
 } from '../services/analytics/analyticsService';
 import { detectRevenueLeakage } from '../services/analytics/leakageService';
+import { claimMerchantReward, getMerchantRewards } from '../services/analytics/rewardsService';
 import { getMerchantSegmentation } from '../services/analytics/segmentationService';
 import {
   exportReportCsv,
@@ -73,4 +74,14 @@ export const exportReport = asyncHandler(async (req: Request, res: Response) => 
     `attachment; filename="pocket-${type}-report-${presetTag}-${dateTag}.csv"`
   );
   res.send(csv);
+});
+
+export const getRewards = asyncHandler(async (req: Request, res: Response) => {
+  const data = await getMerchantRewards(req.user!.merchantId);
+  res.json({ success: true, data });
+});
+
+export const postClaimReward = asyncHandler(async (req: Request, res: Response) => {
+  const data = await claimMerchantReward(req.user!.merchantId, String(req.params.rewardId));
+  res.json({ success: true, data });
 });

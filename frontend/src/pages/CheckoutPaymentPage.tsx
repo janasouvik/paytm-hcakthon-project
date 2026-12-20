@@ -152,6 +152,7 @@ export const CheckoutPaymentPage: React.FC = () => {
             queryClient.invalidateQueries({ queryKey: ['channels'], refetchType: 'all' }),
             queryClient.invalidateQueries({ queryKey: ['reports'], refetchType: 'all' }),
             queryClient.invalidateQueries({ queryKey: ['payments'], refetchType: 'all' }),
+            queryClient.invalidateQueries({ queryKey: ['rewards'], refetchType: 'all' }),
             queryClient.invalidateQueries({ queryKey: ['dashboard-leakage-count'], refetchType: 'all' }),
             queryClient.invalidateQueries({ queryKey: ['header-leakage-alerts'], refetchType: 'all' }),
           ]);

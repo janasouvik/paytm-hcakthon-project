@@ -7,6 +7,7 @@ import {
   GrowthActionItem,
   ImpactRecordItem,
   LeakageAlert,
+  LoyaltyRewardsSummary,
   MerchantProfile,
   ReportType,
   ReportsBundle,
@@ -636,6 +637,12 @@ export const merchantsApi = {
       }>;
       disclaimer: string;
     }>('/merchants/segments'),
+  rewards: () => request<LoyaltyRewardsSummary>('/merchants/rewards'),
+  claimReward: (rewardId: string) =>
+    request<{ alreadyClaimed: boolean; summary: LoyaltyRewardsSummary }>(
+      `/merchants/rewards/${encodeURIComponent(rewardId)}/claim`,
+      { method: 'POST', body: JSON.stringify({}) }
+    ),
 };
 
 export const settingsApi = {

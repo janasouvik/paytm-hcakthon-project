@@ -45,6 +45,10 @@ import {
   csvEscapeCell,
   sumInr,
 } from '../src/utils/money';
+import {
+  calculateGoldCoinRewardInr,
+  computeMerchantRewardsState,
+} from '../src/services/analytics/rewardsService';
 
 describe('VyaparIQ Resilience, Readiness, Security & Deterministic Math', () => {
   const app = createApp();
@@ -280,5 +284,69 @@ describe('VyaparIQ Resilience, Readiness, Security & Deterministic Math', () => 
 
     expect(csvEscapeCell('TXN,001')).toBe('"TXN,001"');
     expect(csvEscapeCell('=CMD()')).toBe("'=CMD()");
+  });
+
+  it('computes loyalty tiers, points multiplier, and unlockable milestone rewards accurately', () => {
+    const claimedMap = new Map([['FIRST_1L', { claimedAt: new Date('2026-12-18T10:00:00Z') }]]);
+    const state = computeMerchantRewardsState({
+      paytmSalesInr: 2_600_000,
+      qrUpiSalesInr: 1_800_000,
+      totalSuccessfulSalesInr: 4_000_000,
+      paytmTxCount: 180,
+      totalTxCount: 240,
+      claimedMap,
+    });
+
+    expect(state.currentTier.id).toBe('GOLD');
+    expect(state.nextTier?.id).toBe('PLATINUM');
+    expect(state.metrics.paytmMixSharePct).toBe(65);
+    expect(state.metrics.bonusMultiplierActive).toBe(true);
+    expect(state.metrics.loyaltyPoints).toBe(3250); // 2600 * 1.25
+
+    const first = state.milestones.find((m) => m.rewardId === 'FIRST_1L')!;
+    const silver = state.milestones.find((m) => m.rewardId === 'SILVER_5L')!;
+    const gold10L = state.milestones.find((m) => m.rewardId === 'GOLD_10L')!;
+    const qrUpi = state.milestones.find((m) => m.rewardId === 'QR_UPI_15L')!;
+    const gold25L = state.milestones.find((m) => m.rewardId === 'GOLD_25L')!;
+    const platinum = state.milestones.find((m) => m.rewardId === 'PLATINUM_50L')!;
+
+    expect(calculateGoldCoinRewardInr(100_000)).toBe(501);
+    expect(calculateGoldCoinRewardInr(1_000_000)).toBe(5001);
+    expect(calculateGoldCoinRewardInr(2_500_000)).toBe(12501);
+
+    expect(first.rewardType).toBe('GOLD_COINS');
+    expect(first.benefitValueInr).toBe(501);
+    expect(first.status).toBe('CLAIMED');
+    expect(state.metrics.totalClaimedBenefitInr).toBe(501);
+
+    expect(silver.rewardType).toBe('PERK');
+    expect(silver.goldCoinRatePct).toBeNull();
+    expect(silver.status).toBe('UNLOCKED');
+
+    expect(gold10L.rewardType).toBe('GOLD_COINS');
+    expect(gold10L.benefitValueInr).toBe(5001);
+    expect(gold10L.status).toBe('UNLOCKED');
+
+    expect(qrUpi.rewardType).toBe('PERK');
+    expect(qrUpi.status).toBe('UNLOCKED');
+
+    expect(gold25L.rewardType).toBe('GOLD_COINS');
+    expect(gold25L.benefitValueInr).toBe(12501);
+    expect(gold25L.status).toBe('UNLOCKED');
+
+    expect(platinum.rewardType).toBe('PERK');
+    expect(platinum.status).toBe('LOCKED');
+    expect(platinum.remainingInr).toBe(2_400_000);
+  });
+
+  it('enforces Clerk authentication on merchant rewards endpoints', async () => {
+    mockedDbConnected = true;
+    mockedClerkUserId = null;
+
+    const rewardsRes = await request(app).get('/api/v1/merchants/rewards');
+    expect(rewardsRes.status).toBe(401);
+
+    const claimRes = await request(app).post('/api/v1/merchants/rewards/FIRST_1L/claim').send({});
+    expect(claimRes.status).toBe(401);
   });
 });

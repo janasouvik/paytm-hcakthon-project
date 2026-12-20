@@ -19,7 +19,43 @@ export interface TransactionQueryParams {
   endDate?: string;
 }
 
+/**
+ * Shifts any future-dated synthetic transactions into the past so newly recorded
+ * real-time transactions always sort to the top of Recent Transactions.
+ */
+export async function normalizeFutureSimulatedTransactions(merchantId: string): Promise<void> {
+  const now = new Date();
+  const mId = new Types.ObjectId(merchantId);
+  const futureDocs = await Transaction.find({
+    merchantId: mId,
+    isSimulated: true,
+    timestamp: { $gt: now },
+  })
+    .select('_id timestamp')
+    .lean();
+
+  if (futureDocs.length === 0) return;
+
+  const twelveHoursMs = 12 * 60 * 60 * 1000;
+  await Transaction.bulkWrite(
+    futureDocs.map((doc) => {
+      let shifted = new Date(doc.timestamp).getTime() - twelveHoursMs;
+      if (shifted > now.getTime()) {
+        shifted = now.getTime() - 5 * 60 * 1000;
+      }
+      return {
+        updateOne: {
+          filter: { _id: doc._id },
+          update: { $set: { timestamp: new Date(shifted) } },
+        },
+      };
+    })
+  );
+}
+
 export async function listTransactions(params: TransactionQueryParams) {
+  await normalizeFutureSimulatedTransactions(params.merchantId);
+
   const page = Math.max(1, Number(params.page) || 1);
   const limit = Math.min(100, Math.max(1, Number(params.limit) || 20));
   const range = resolveDateRange(params.preset || '90d', params.startDate, params.endDate);
@@ -37,12 +73,17 @@ export async function listTransactions(params: TransactionQueryParams) {
   }
   if (params.search && params.search.trim()) {
     const rx = new RegExp(params.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [{ transactionId: rx }, { customerRef: rx }, { failureReason: rx }];
+    filter.$or = [
+      { transactionId: rx },
+      { customerRef: rx },
+      { failureReason: rx },
+      { productName: rx },
+    ];
   }
 
   const [items, total] = await Promise.all([
     Transaction.find(filter)
-      .sort({ timestamp: -1 })
+      .sort({ timestamp: -1, createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .lean(),
@@ -295,4 +336,64 @@ export async function exportTransactionsCsv(merchantId: string, preset?: string)
   );
 
   return header + lines.join('\n');
+}
+
+/**
+ * Records a merchant-confirmed sale from Smart Checkout into the Transaction ledger.
+ */
+export async function recordCheckoutTransaction(
+  merchantId: string,
+  input: {
+    productName: string;
+    price: number;
+    costPrice?: number;
+    channel: PaymentChannel;
+    status?: 'SUCCESS' | 'FAILED';
+    customerRef?: string;
+    timestamp?: string;
+  }
+) {
+  const mId = new Types.ObjectId(merchantId);
+  const merchant = await Merchant.findById(mId).lean();
+  const mdrRate =
+    merchant?.mdrRates?.[input.channel] ?? CHANNEL_META[input.channel].defaultAssumedMdrPercent;
+
+  const status = input.status || 'SUCCESS';
+  const amount = Math.round((input.price + Number.EPSILON) * 100) / 100;
+  const estimatedMdrAmount =
+    status === 'SUCCESS'
+      ? Math.round(((amount * mdrRate) / 100 + Number.EPSILON) * 100) / 100
+      : 0;
+  const netAmount =
+    status === 'SUCCESS'
+      ? Math.round((amount - estimatedMdrAmount + Number.EPSILON) * 100) / 100
+      : 0;
+
+  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const transactionId = `TXN_CHK_${Date.now().toString(36).toUpperCase()}_${suffix}`;
+  const timestamp = input.timestamp ? new Date(input.timestamp) : new Date();
+
+  await normalizeFutureSimulatedTransactions(merchantId);
+
+  const doc = await Transaction.create({
+    merchantId: mId,
+    transactionId,
+    timestamp,
+    channel: input.channel,
+    amount,
+    status,
+    failureReason: status === 'FAILED' ? 'MERCHANT_RECORDED_DECLINE' : undefined,
+    customerRef: input.customerRef?.trim() || `WALKIN_${suffix}`,
+    deviceOrGateway: 'Smart Checkout AI',
+    latencyMs: input.channel === 'UPI' || input.channel === 'QR' ? 240 : 520,
+    refundAmount: 0,
+    mdrRateApplied: mdrRate,
+    estimatedMdrAmount,
+    netAmount,
+    productName: input.productName.trim(),
+    costPrice: typeof input.costPrice === 'number' ? input.costPrice : undefined,
+    isSimulated: false,
+  });
+
+  return doc.toObject();
 }

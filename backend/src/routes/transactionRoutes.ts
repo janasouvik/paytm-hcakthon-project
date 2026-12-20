@@ -5,9 +5,12 @@ import {
   exportTransactions,
   getTransactionDetail,
   getTransactions,
+  postAnalyzeCheckout,
+  postRecordCheckout,
   previewCsvImport,
 } from '../controllers/transactionController';
 import { requireAuth } from '../middleware/auth';
+import { aiRateLimiter } from '../middleware/rateLimiter';
 
 import { AppError } from '../utils/AppError';
 
@@ -37,6 +40,8 @@ const router = Router();
 router.use(requireAuth);
 router.get('/', getTransactions);
 router.get('/export', exportTransactions);
+router.post('/checkout/analyze', aiRateLimiter, postAnalyzeCheckout);
+router.post('/checkout/record', postRecordCheckout);
 router.post('/import/preview', upload.single('file'), previewCsvImport);
 router.post('/import/commit', upload.single('file'), commitCsvImport);
 router.get('/:id', getTransactionDetail);

@@ -107,3 +107,21 @@ export const csvRowSchema = z.object({
   deviceOrGateway: z.string().max(80).optional().default('Imported CSV'),
   refundAmount: z.coerce.number().min(0).optional().default(0),
 });
+
+export const checkoutAnalyzeSchema = z.object({
+  productName: z.string().trim().min(2, 'Product name is required').max(140),
+  price: z.coerce.number().positive('Price must be greater than 0').max(10_000_000),
+  costPrice: z.coerce.number().min(0).max(10_000_000).optional(),
+  customerRef: z.string().trim().max(80).optional(),
+  timestamp: z.string().datetime().optional(),
+});
+
+export const checkoutRecordSchema = z.object({
+  productName: z.string().trim().min(2).max(140),
+  price: z.coerce.number().positive().max(10_000_000),
+  costPrice: z.coerce.number().min(0).max(10_000_000).optional(),
+  channel: z.enum(PAYMENT_CHANNELS),
+  status: z.enum(['SUCCESS', 'FAILED']).optional().default('SUCCESS'),
+  customerRef: z.string().trim().max(80).optional(),
+  timestamp: z.string().datetime().optional(),
+});

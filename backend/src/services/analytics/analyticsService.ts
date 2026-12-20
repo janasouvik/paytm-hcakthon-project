@@ -8,6 +8,7 @@ import {
 import { Merchant } from '../../models/Merchant';
 import { Transaction } from '../../models/Transaction';
 import { resolveDateRange } from '../../utils/dateRange';
+import { normalizeFutureSimulatedTransactions } from '../transactions/transactionService';
 
 export interface ChannelMetric {
   channel: PaymentChannel;
@@ -255,6 +256,7 @@ export async function getDashboardSummary(
   startDateInput?: string,
   endDateInput?: string
 ): Promise<DashboardSummary> {
+  await normalizeFutureSimulatedTransactions(merchantId);
   const range = resolveDateRange(preset || '30d', startDateInput, endDateInput);
   const mId = new Types.ObjectId(merchantId);
 
@@ -300,7 +302,7 @@ export async function getDashboardSummary(
       merchantId: mId,
       timestamp: { $gte: range.startDate, $lte: range.endDate },
     })
-      .sort({ timestamp: -1 })
+      .sort({ timestamp: -1, createdAt: -1 })
       .limit(8)
       .lean(),
   ]);

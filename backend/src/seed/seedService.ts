@@ -185,6 +185,9 @@ function generateMerchantTransactions(
     // Bias peak retail hours 11:00-21:00 IST (~05:30-15:30 UTC)
     const hour = spec.isDemo && daysAgo <= 18 && rng() < 0.45 ? 13 + Math.floor(rng() * 4) : 5 + Math.floor(rng() * 12);
     ts.setUTCHours(hour, Math.floor(rng() * 60), Math.floor(rng() * 60), 0);
+    if (ts.getTime() > now.getTime()) {
+      ts.setTime(now.getTime() - (5 + Math.floor(rng() * 360)) * 60 * 1000);
+    }
 
     const channel = pickChannel(rng, spec.channelWeights);
     const [minAmt, maxAmt] = spec.amountRanges[channel];

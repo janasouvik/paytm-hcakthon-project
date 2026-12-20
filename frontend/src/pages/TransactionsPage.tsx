@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { Download, Plus } from 'lucide-react';
 import { transactionsApi } from '../services/api';
 import { useAppStore } from '../store/useAppStore';
 import { TransactionItem } from '../types';
@@ -26,6 +27,7 @@ import {
 } from '../components/ui/primitives';
 
 export const TransactionsPage: React.FC = () => {
+  const navigate = useNavigate();
   const { dateFilter, merchant } = useAppStore();
   const { notify } = useToast();
 
@@ -91,9 +93,16 @@ export const TransactionsPage: React.FC = () => {
     },
     {
       key: 'customerRef',
-      header: 'Customer',
-      sortValue: (tx) => tx.customerRef,
-      render: (tx) => <span className="font-mono text-xs text-[#718096]">{tx.customerRef}</span>,
+      header: 'Customer / Product',
+      sortValue: (tx) => tx.productName || tx.customerRef,
+      render: (tx) => (
+        <div>
+          {tx.productName && (
+            <p className="text-xs font-semibold text-[#002970]">{tx.productName}</p>
+          )}
+          <span className="font-mono text-xs text-[#718096]">{tx.customerRef}</span>
+        </div>
+      ),
     },
     {
       key: 'channel',
@@ -165,6 +174,10 @@ export const TransactionsPage: React.FC = () => {
         action={
           <div className="flex flex-wrap items-center gap-2">
             <DateRangeBar tone="dark" />
+            <Button variant="primary" size="sm" onClick={() => navigate('/checkout')}>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              New Sale
+            </Button>
             <Button variant="pillWhite" size="sm" onClick={() => void handleExport()}>
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               Export CSV
@@ -311,6 +324,10 @@ export const TransactionsPage: React.FC = () => {
 
             <div className="divide-y divide-[#E5EDF3] rounded-[18px] border border-[#E5EDF3] px-4">
               {[
+                ...(selected.productName ? [['Product', selected.productName]] : []),
+                ...(typeof selected.costPrice === 'number'
+                  ? [['Product Cost (COGS)', formatInr(selected.costPrice, 2)]]
+                  : []),
                 ['Date & Time', formatDateTime(selected.timestamp)],
                 ['Payment Channel', channelLabel(selected.channel)],
                 ['Customer Reference', selected.customerRef],

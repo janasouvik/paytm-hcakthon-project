@@ -38,6 +38,7 @@ import {
   AdvisorFactPacket,
   buildDeterministicAdvice,
 } from '../src/services/ai/deterministicAdvisor';
+import { computeCheckoutChannelMargins } from '../src/services/ai/checkoutAdvisorService';
 
 describe('VyaparIQ Resilience, Readiness, Security & Deterministic Math', () => {
   const app = createApp();
@@ -193,5 +194,43 @@ describe('VyaparIQ Resilience, Readiness, Security & Deterministic Math', () => 
     expect(advice.keyFindings.length).toBeGreaterThan(0);
     expect(advice.recommendations.length).toBeGreaterThan(0);
     expect(advice.recommendations[0].approvalRequired).toBe(true);
+  });
+
+  it('computes accurate per-channel profit margins for Smart Checkout with and without product cost', () => {
+    const withoutCost = computeCheckoutChannelMargins({ price: 10000 });
+    expect(withoutCost).toHaveLength(6);
+    expect(withoutCost[0].channel).toBe('QR');
+    expect(withoutCost[0].assumedMdrPercent).toBe(0.1);
+    expect(withoutCost[0].estimatedMdrCost).toBe(10);
+    expect(withoutCost[0].netProceeds).toBe(9990);
+    expect(withoutCost[0].paymentMarginPct).toBe(99.9);
+    expect(withoutCost[0].netProfitInr).toBeNull();
+
+    const credit = withoutCost.find((o) => o.channel === 'CREDIT_CARD')!;
+    expect(credit.estimatedMdrCost).toBe(195);
+    expect(credit.netProceeds).toBe(9805);
+    expect(withoutCost[0].savingsVsWorstInr).toBe(185);
+
+    const withCost = computeCheckoutChannelMargins({ price: 24900, costPrice: 21200 });
+    const qrWithCost = withCost[0];
+    expect(qrWithCost.channel).toBe('QR');
+    expect(qrWithCost.estimatedMdrCost).toBe(24.9);
+    expect(qrWithCost.netProfitInr).toBe(3675.1);
+    expect(qrWithCost.netProfitMarginPct).toBe(14.76);
+  });
+
+  it('enforces Clerk authentication on checkout analyze and record endpoints', async () => {
+    mockedDbConnected = true;
+    mockedClerkUserId = null;
+
+    const analyzeRes = await request(app)
+      .post('/api/v1/transactions/checkout/analyze')
+      .send({ productName: 'Smart TV', price: 42990 });
+    expect(analyzeRes.status).toBe(401);
+
+    const recordRes = await request(app)
+      .post('/api/v1/transactions/checkout/record')
+      .send({ productName: 'Smart TV', price: 42990, channel: 'QR' });
+    expect(recordRes.status).toBe(401);
   });
 });

@@ -21,6 +21,8 @@ export interface ITransaction extends Document {
   mdrRateApplied: number;
   estimatedMdrAmount: number;
   netAmount: number;
+  productName?: string;
+  costPrice?: number;
   isSimulated: boolean;
   batchId?: string;
 }
@@ -41,6 +43,8 @@ const TransactionSchema = new Schema<ITransaction>(
     mdrRateApplied: { type: Number, default: 0, min: 0 },
     estimatedMdrAmount: { type: Number, default: 0, min: 0 },
     netAmount: { type: Number, default: 0 },
+    productName: { type: String, trim: true },
+    costPrice: { type: Number, min: 0 },
     isSimulated: { type: Boolean, default: true },
     batchId: { type: String },
   },

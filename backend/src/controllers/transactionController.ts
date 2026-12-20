@@ -1,13 +1,16 @@
 import { Request, Response } from 'express';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
+import { analyzeCheckoutPaymentOptions } from '../services/ai/checkoutAdvisorService';
 import {
   commitCsvBuffer,
   exportTransactionsCsv,
   getTransactionById,
   listTransactions,
   previewCsvBuffer,
+  recordCheckoutTransaction,
 } from '../services/transactions/transactionService';
+import { checkoutAnalyzeSchema, checkoutRecordSchema } from '../validators/schemas';
 
 export const getTransactions = asyncHandler(async (req: Request, res: Response) => {
   const q = req.query as Record<string, string | undefined>;
@@ -65,4 +68,16 @@ export const exportTransactions = asyncHandler(async (req: Request, res: Respons
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="vyapariq-transactions.csv"');
   res.send(csv);
+});
+
+export const postAnalyzeCheckout = asyncHandler(async (req: Request, res: Response) => {
+  const input = checkoutAnalyzeSchema.parse(req.body);
+  const analysis = await analyzeCheckoutPaymentOptions(req.user!.merchantId, input);
+  res.json({ success: true, data: analysis });
+});
+
+export const postRecordCheckout = asyncHandler(async (req: Request, res: Response) => {
+  const input = checkoutRecordSchema.parse(req.body);
+  const transaction = await recordCheckoutTransaction(req.user!.merchantId, input);
+  res.status(201).json({ success: true, data: transaction });
 });

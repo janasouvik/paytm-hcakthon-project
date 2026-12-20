@@ -125,9 +125,14 @@ export const DashboardPage: React.FC = () => {
     {
       key: 'transactionId',
       header: 'Reference',
-      sortValue: (tx) => tx.transactionId,
+      sortValue: (tx) => tx.productName || tx.transactionId,
       render: (tx) => (
-        <span className="font-mono text-xs font-medium text-[#002970]">{tx.transactionId}</span>
+        <div>
+          {tx.productName && (
+            <p className="text-xs font-semibold text-[#002970]">{tx.productName}</p>
+          )}
+          <span className="font-mono text-xs font-medium text-[#002970]">{tx.transactionId}</span>
+        </div>
       ),
     },
     {
@@ -499,6 +504,10 @@ export const DashboardPage: React.FC = () => {
 
             <div className="divide-y divide-[#E5EDF3] rounded-[18px] border border-[#E5EDF3] px-4">
               {[
+                ...(selectedTx.productName ? [['Product', selectedTx.productName]] : []),
+                ...(typeof selectedTx.costPrice === 'number'
+                  ? [['Product Cost (COGS)', formatInr(selectedTx.costPrice, 2)]]
+                  : []),
                 ['Reference ID', selectedTx.transactionId],
                 ['Customer Ref', selectedTx.customerRef],
                 ['Payment Method', channelLabel(selectedTx.channel)],

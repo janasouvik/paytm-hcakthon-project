@@ -1,6 +1,7 @@
 import { useAppStore } from '../store/useAppStore';
 import {
   ChannelMetric,
+  CheckoutAnalysisResult,
   DashboardData,
   GrowthActionItem,
   ImpactRecordItem,
@@ -271,6 +272,30 @@ export const transactionsApi = {
     }
     return res.blob();
   },
+  analyzeCheckout: (payload: {
+    productName: string;
+    price: number;
+    costPrice?: number;
+    customerRef?: string;
+    timestamp?: string;
+  }) =>
+    request<CheckoutAnalysisResult>('/transactions/checkout/analyze', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  recordCheckout: (payload: {
+    productName: string;
+    price: number;
+    costPrice?: number;
+    channel: string;
+    status?: 'SUCCESS' | 'FAILED';
+    customerRef?: string;
+    timestamp?: string;
+  }) =>
+    request<TransactionItem>('/transactions/checkout/record', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
 
 export const aiApi = {

@@ -77,6 +77,8 @@ export interface TransactionItem {
   mdrRateApplied: number;
   estimatedMdrAmount: number;
   netAmount: number;
+  productName?: string;
+  costPrice?: number;
   isSimulated: boolean;
 }
 
@@ -209,4 +211,42 @@ export interface ImpactRecordItem {
   attributionNotes: string;
   isSimulated: boolean;
   createdAt: string;
+}
+
+export interface CheckoutChannelOption {
+  channel: PaymentChannel;
+  displayName: string;
+  color: string;
+  assumedMdrPercent: number;
+  estimatedMdrCost: number;
+  netProceeds: number;
+  paymentMarginPct: number;
+  netProfitInr: number | null;
+  netProfitMarginPct: number | null;
+  historicalSuccessRate: number;
+  sampleTransactions: number;
+  expectedRealizedInr: number;
+  savingsVsWorstInr: number;
+  settlementDays: number;
+  rank: number;
+  badge: string;
+  aiNote: string;
+}
+
+export interface CheckoutAnalysisResult {
+  productName: string;
+  price: number;
+  costPrice: number | null;
+  capturedAt: string;
+  merchantName: string;
+  category: string;
+  recommendedChannel: PaymentChannel;
+  bestOptionSavingsInr: number;
+  aiHeadline: string;
+  aiSummary: string;
+  marginContextNote: string;
+  uncertaintyNote: string;
+  providerUsed: string;
+  options: CheckoutChannelOption[];
+  mdrDisclaimer: string;
 }

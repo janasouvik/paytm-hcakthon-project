@@ -212,6 +212,26 @@ async function callSarvam(prompt: string, attempt = 1): Promise<unknown> {
   }
 }
 
+export async function invokeConfiguredLlmJson(
+  preferredProvider: string | undefined,
+  prompt: string
+): Promise<{ rawJson: unknown; providerUsed: string } | null> {
+  const provider = preferredProvider || env.LLM_PROVIDER;
+  if (provider === 'deterministic') {
+    return null;
+  }
+
+  if (provider === 'gemini' && env.GEMINI_API_KEY) {
+    const rawJson = await callGemini(prompt);
+    return { rawJson, providerUsed: `gemini:${env.GEMINI_MODEL}` };
+  }
+  if (provider === 'sarvam' && env.SARVAM_API_KEY) {
+    const rawJson = await callSarvam(prompt);
+    return { rawJson, providerUsed: `sarvam:${resolveSarvamModel()}` };
+  }
+  return null;
+}
+
 export async function runGroundedAiAdvisor(
   merchantId: string,
   question: string,
@@ -225,28 +245,15 @@ export async function runGroundedAiAdvisor(
   ]);
 
   const fallback = buildDeterministicAdvice(question, facts);
-  const provider = merchant?.aiSettings?.preferredProvider || env.LLM_PROVIDER;
-
-  if (provider === 'deterministic') {
-    return fallback;
-  }
 
   try {
     const prompt = buildGroundedPrompt(question, facts);
-    let rawJson: unknown = null;
-    let used = 'deterministic';
-
-    if (provider === 'gemini' && env.GEMINI_API_KEY) {
-      rawJson = await callGemini(prompt);
-      used = `gemini:${env.GEMINI_MODEL}`;
-    } else if (provider === 'sarvam' && env.SARVAM_API_KEY) {
-      rawJson = await callSarvam(prompt);
-      used = `sarvam:${resolveSarvamModel()}`;
-    } else {
+    const llmResult = await invokeConfiguredLlmJson(merchant?.aiSettings?.preferredProvider, prompt);
+    if (!llmResult) {
       return fallback;
     }
 
-    const validated = llmOutputSchema.safeParse(rawJson);
+    const validated = llmOutputSchema.safeParse(llmResult.rawJson);
     if (!validated.success) {
       console.warn('[ai] LLM output failed schema validation; using deterministic fallback.');
       return fallback;
@@ -257,7 +264,7 @@ export async function runGroundedAiAdvisor(
       keyFindings: validated.data.keyFindings,
       recommendations: validated.data.recommendations,
       uncertaintyAndLimitations: validated.data.uncertaintyAndLimitations,
-      providerUsed: used,
+      providerUsed: llmResult.providerUsed,
       factPacket: facts,
     };
   } catch (err) {
